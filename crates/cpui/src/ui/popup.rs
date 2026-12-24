@@ -386,6 +386,81 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Returns whether a context menu is open, opened in this pass or kept from the last.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let target = ui.button("File").response();
+    /// ui.context_menu(&target).children(|ui| {
+    ///     ui.menu_item("Open");
+    /// });
+    /// if ui.context_menu_open() {
+    ///     ui.text("A menu is open");
+    /// }
+    /// # });
+    /// ```
+    pub fn context_menu_open(&self) -> bool {
+        !self.ctx.menus.is_empty()
+    }
+
+    /// Returns the target of an open context menu, if one is open.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let target = ui.button("File").response();
+    /// ui.context_menu(&target).children(|ui| {
+    ///     ui.menu_item("Open");
+    /// });
+    /// if ui.context_menu_target() == Some(target.id()) {
+    ///     ui.text("The file menu is open");
+    /// }
+    /// # });
+    /// ```
+    pub fn context_menu_target(&self) -> Option<Id> {
+        self.ctx.menus.iter().max_by_key(|&(_, &(_, seen))| seen).map(|(&id, _)| id)
+    }
+
+    /// Closes any open context menu.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let target = ui.button("File").response();
+    /// ui.context_menu(&target).children(|ui| {
+    ///     if ui.menu_item("Close").clicked() {
+    ///         ui.close_context_menu();
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn close_context_menu(&mut self) {
+        self.ctx.menus.clear();
+    }
+
+    /// Returns whether a menu or other popup is open, opened in this pass or kept from the last.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let more = ui.button("More").response();
+    /// ui.dropdown_menu(&more).children(|ui| {
+    ///     ui.menu_item("Rename");
+    /// });
+    /// if ui.popup_open() {
+    ///     ui.text("A popup is open");
+    /// }
+    /// # });
+    /// ```
+    pub fn popup_open(&self) -> bool {
+        !self.ctx.popups.is_empty() || !self.ctx.menus.is_empty()
+    }
+
     /// A card below `trigger` that opens while the pointer rests on it, for rich content such
     /// as a person's details on their name or the preview of a link. [`side`](HoverCard::side)
     /// and [`align`](HoverCard::align) place it elsewhere around the trigger.
@@ -1544,6 +1619,8 @@ impl<'a> ContextMenu<'_, 'a> {
         let text = ctx.text_menu.is_some_and(|m| ctx.secondary == Some(m.target));
         let opening = target.secondary_clicked && !(text && ctx.secondary != Some(target.id));
         if opening && let Some(at) = ui.ctx.input.pointer {
+            // Only one context menu is open at a time.
+            ui.ctx.menus.clear();
             ui.ctx.menus.insert(target.id, (at, frame));
         }
         let key = target.id.with("context menu");

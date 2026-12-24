@@ -1415,6 +1415,10 @@ impl Context {
     fn begin(&mut self) {
         self.position_read.set(false);
         self.pointer_tracked = false;
+        if !self.window_focused {
+            self.menus.clear();
+            self.popups.clear();
+        }
         // The framework's text follows the installed translations' language.
         #[cfg(feature = "i18n")]
         if let Some(locale) = crate::i18n::locale_since(&mut self.translations_seen) {
