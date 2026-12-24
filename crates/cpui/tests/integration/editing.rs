@@ -3,7 +3,10 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use cpui::{App, FrameOutput, Key, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme, Ui};
+use cpui::{
+    App, CursorIcon, FrameOutput, Key, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme,
+    Ui,
+};
 use cpui_test::Harness;
 
 use crate::common::{sized, window};
@@ -1341,5 +1344,35 @@ fn a_right_to_left_line_sits_at_the_right_of_its_input() {
     assert!(
         left.is_some_and(|x| x > w / 2),
         "an RTL line sits at the right of the input, not at {left:?}"
+    );
+}
+
+struct ReadOnlyArea {
+    value: String,
+    rect: Rect,
+}
+
+impl App for ReadOnlyArea {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let r = ui.text_input(&mut self.value).multiline(6).read_only().w(300).h(160).response();
+        self.rect = r.rect();
+    }
+}
+
+#[test]
+fn read_only_text_input_shows_text_cursor_across_empty_area() {
+    let mut harness = sized(
+        ReadOnlyArea {
+            value: "short".into(),
+            rect: Rect::default(),
+        },
+        600.0,
+        400.0,
+    );
+    harness.frame();
+    let r = harness.app.rect;
+    assert_eq!(
+        harness.move_to((r.x + 10.0, r.y + r.h - 10.0)).cursor,
+        CursorIcon::Text
     );
 }

@@ -580,6 +580,8 @@ pub struct Context {
     node_widgets: Vec<Option<Id>>,
     /// Labels with selectable text.
     pub(crate) selectables: Vec<(Id, u32)>,
+    /// Areas that forward pointer hits to a selectable text widget.
+    pub(crate) selectable_areas: IdMap<Id, Id>,
     /// Selection in a label, in byte positions.
     pub(crate) text_selection: Option<(Id, Cursor)>,
     pub(crate) editables: Vec<Id>,
@@ -981,6 +983,7 @@ impl Context {
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
             selectables: Vec::new(),
+            selectable_areas: IdMap::default(),
             text_selection: None,
             editables: Vec::new(),
             edit_command: None,
@@ -1578,6 +1581,7 @@ impl Context {
         self.tooltip_labels.clear();
         self.passive.clear();
         self.selectables.clear();
+        self.selectable_areas.clear();
         self.editables.clear();
         std::mem::swap(&mut self.menu_items, &mut self.menu_items_before);
         self.menu_items.clear();

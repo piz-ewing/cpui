@@ -145,7 +145,8 @@ impl Context {
 
     /// The press owner and any decoration passing its press through, at a point in the last layout.
     pub(crate) fn pointer_hit(&self, at: (f32, f32)) -> (Option<Id>, Option<Id>) {
-        let widget = topmost_at(&self.hits, at).map(|(id, _)| id);
+        let widget = topmost_at(&self.hits, at)
+            .map(|(id, _)| self.selectable_areas.get(&id).copied().unwrap_or(id));
         match widget.and_then(|id| self.pressed_through.get(&id)) {
             Some(&owner) => (Some(owner), widget),
             None => (widget, None),

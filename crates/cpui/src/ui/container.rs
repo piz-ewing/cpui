@@ -58,6 +58,8 @@ pub struct Container<'u, 'a> {
     /// Grid column and row stretch weight ranges in `Tree::grid_weights`.
     col_weights: (u32, u32),
     row_weights: (u32, u32),
+    /// Forwards pointer hits in empty space to the selectable text inside.
+    selectable_text: bool,
     placed: bool,
 }
 
@@ -123,6 +125,7 @@ impl<'u, 'a> Container<'u, 'a> {
             child_translate: (0.0, 0.0),
             col_weights: (0, 0),
             row_weights: (0, 0),
+            selectable_text: false,
             placed: false,
         }
     }
@@ -1206,6 +1209,37 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Makes pointer hits anywhere in this container select the first selectable text inside it.
+    ///
+    /// The container takes pointer hits on its empty space and forwards them to the text, so the
+    /// pointer shows the text cursor there and clicking or dragging selects across the text as in
+    /// a text editor. Controls inside keep their own hits. Put the selectable text
+    /// ([`RichText`](crate::Ui::rich_text) or [`Text`](crate::Ui::text)) in this container, and
+    /// wrap only one selectable text when more than one appears in a view.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column()
+    ///     .w(240.0)
+    ///     .h(120.0)
+    ///     .p(8.0)
+    ///     .selectable_text()
+    ///     .children(|ui| {
+    ///         ui.rich_text::<()>(|t| {
+    ///             t.text("Select from the blank space below");
+    ///         })
+    ///         .w_fill()
+    ///         .selectable();
+    ///     });
+    /// # });
+    /// ```
+    pub fn selectable_text(mut self) -> Self {
+        self.selectable_text = true;
+        self
+    }
+
     /// Places the container with the children declared by `f`, and returns the result of `f`.
     ///
     /// # Examples
@@ -1296,11 +1330,17 @@ impl<'u, 'a> Container<'u, 'a> {
                     ui.ctx.tree.set_grid_weights(node, self.col_weights, self.row_weights);
                 }
                 let (widgets, focusables) = (ui.ctx.widgets.len(), ui.ctx.focusables.len());
-                let interactive = respond || states || self.drag_window;
+                let selectables = ui.ctx.selectables.len();
+                let interactive = respond || states || self.drag_window || self.selectable_text;
                 if interactive && !disabled {
                     ui.ctx.widgets.push((id, node));
                 }
                 let result = ui.nested(id, f);
+                if self.selectable_text
+                    && let Some(&(text_id, _)) = ui.ctx.selectables[selectables..].first()
+                {
+                    ui.ctx.selectable_areas.insert(id, text_id);
+                }
                 ui.subtree_scale = outer_scale;
                 ui.ctx.tree.close();
                 if self.drag_window && !disabled {

@@ -1,7 +1,7 @@
 //! Selecting and copying labels, and double-click word selection in inputs.
 
 use crate::common::window;
-use cpui::{App, Key, Rect, Style, Ui};
+use cpui::{App, CursorIcon, Key, Rect, Style, Ui};
 use cpui_test::Harness;
 
 struct Page {
@@ -136,4 +136,31 @@ fn double_click_in_a_text_input_keeps_the_whole_word() {
         harness.release();
     }
     assert_eq!(copied(&mut harness).as_deref(), Some("alpha"));
+}
+
+#[test]
+fn dragging_from_blank_space_selects_a_rich_text_area() {
+    struct Note;
+    impl App for Note {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().w(300.0).h(140.0).p(10.0).selectable_text().children(|ui| {
+                ui.rich_text::<()>(|t| {
+                    t.text("first line\n");
+                    t.text("second line");
+                })
+                .w_fill()
+                .selectable();
+            });
+        }
+    }
+    let mut harness = window(Note);
+    let moved = harness.move_to((280.0, 120.0));
+    assert_eq!(moved.cursor, CursorIcon::Text);
+    harness.press_at((280.0, 120.0));
+    harness.move_to((5.0, 5.0));
+    harness.release();
+    assert_eq!(
+        harness.key(Key::Copy).clipboard.as_deref(),
+        Some("first line\nsecond line")
+    );
 }

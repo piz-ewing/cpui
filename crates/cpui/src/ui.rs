@@ -453,8 +453,9 @@ impl<'a> Ui<'a> {
     ///
     /// The image shows through the window background and the plain surface backgrounds of the
     /// interface; rounded cards, controls and overlays drawn over them stay opaque. Build the
-    /// image from premultiplied pixels with [`Wallpaper::new`](crate::Wallpaper::new) and share
-    /// one [`Arc`](std::sync::Arc) between windows. Pass `None` to remove it.
+    /// image from non-premultiplied RGBA pixels with
+    /// [`Wallpaper::new`](crate::Wallpaper::new) and share one [`Arc`](std::sync::Arc) between
+    /// windows. Pass `None` to remove it.
     ///
     /// # Examples
     ///
