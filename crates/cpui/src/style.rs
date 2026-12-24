@@ -633,6 +633,10 @@ pub struct Style {
     pub background: Option<Color>,
     /// Gradient over the background color, inside a solid border.
     pub gradient: Option<Gradient>,
+    /// Blur radius of the backdrop beneath this node, in logical pixels; 0 disables it.
+    ///
+    /// See [`backdrop_blur`](Style::backdrop_blur).
+    pub backdrop_blur: f32,
     /// Corner radii.
     pub radius: Corners,
     /// Border width and color.
@@ -703,6 +707,7 @@ impl Default for Style {
             cross: Align::Start,
             background: None,
             gradient: None,
+            backdrop_blur: 0.0,
             radius: Corners::all(0.0),
             border_style: BorderStyle::Solid,
             border: None,
@@ -1794,6 +1799,42 @@ impl Style {
     /// ```
     pub fn bg_gradient(mut self, gradient: Gradient) -> Style {
         self.gradient = Some(gradient);
+        self
+    }
+
+    /// Blurs what is drawn beneath this node inside its rounded box, before its background,
+    /// border and children, by `radius` logical pixels; 0 turns it off.
+    ///
+    /// Give the node a translucent background to see the softened backdrop through it, as
+    /// frosted glass. The node is painted over whatever is beneath it at that point, so avoid
+    /// placing it over content that changes every frame unless the blur area is small.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().w_fill().h(120).bg(cpui::Color::hex(0x1c4532)).children(|ui| {
+    ///     ui.container(
+    ///         cpui::Style::row()
+    ///             .absolute()
+    ///             .inset(24)
+    ///             .rounded(12)
+    ///             .bg(cpui::Color::hex(0xffffff).alpha(0.45))
+    ///             .backdrop_blur(10),
+    ///     )
+    ///     .children(|ui| {
+    ///         ui.text("Frosted");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn backdrop_blur(mut self, radius: impl Length) -> Style {
+        let radius = radius.px();
+        self.backdrop_blur = if radius.is_finite() {
+            radius.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 

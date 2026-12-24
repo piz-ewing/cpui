@@ -208,6 +208,7 @@ impl App for Everything {
                 .p(8)
                 .rounded_md()
                 .bordered()
+                .backdrop_blur(4)
                 .box_shadow(BoxShadow::new(6, t.shadow).offset(3, 1).spread(-1))
                 .overflow_hidden()
                 .hover(|s| s.bg(t.muted));

@@ -217,9 +217,12 @@ fn paint_rounded_clip<A: App>(
         (outer, style.radius.map(|r| r * t.scale), (0, 0))
     };
     frame.within_rounded(outer, radius, shift, ctx.clips_px[i], |frame| {
-        let filled = style.background.is_some() || style.gradient.is_some();
+        let filled =
+            style.background.is_some() || style.gradient.is_some() || style.backdrop_blur > 0.0;
         if filled || !matches!(ctx.elements[i], Content::Box) {
             in_place(ctx, frame, i, |frame, rect, clip| {
+                let boxed = boxed(style, rect, frame.scale());
+                paint_backdrop_blur(frame, style, boxed, clip);
                 if let Some(bg) = style.background {
                     frame.rect_clipped(rect, 0.0, bg, clip);
                 }
@@ -652,6 +655,13 @@ fn paint_clipped_border(
     });
 }
 
+/// Blurs the backdrop under the box first, if the style asks for it.
+fn paint_backdrop_blur(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+    if style.backdrop_blur > 0.0 {
+        frame.backdrop_blur(rect, style.radius, style.backdrop_blur, clip);
+    }
+}
+
 /// Paints the box's decorations, but its ring if that goes `inside`, over what the node draws.
 fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
     let radius = style.radius;
@@ -660,6 +670,7 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside
     let rect = boxed(style, rect, scale);
     let border = style.border.map(|(w, color)| (line_width(w, scale), color));
     decorate_outer(frame, style, rect, clip, inside);
+    paint_backdrop_blur(frame, style, rect, clip);
     let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.

@@ -1,4 +1,4 @@
-//! Tests of fades, captures and checkerboards.
+//! Tests of fades, captures, checkerboards and backdrop blurs.
 
 use crate::{Capture, Color, Frame, Rect, Renderer};
 
@@ -78,6 +78,62 @@ fn fading_toward_a_backdrop_keeps_overlaps_opaque() {
     assert!(grey.abs_diff(128) <= 1, "{grey}");
     assert_eq!(pixels[..3], [pixels[0]; 3]);
     assert_eq!(pixels[3] & 0xff_ffff, 0);
+}
+
+/// A backdrop blur softens the split under the panel and leaves everything outside it alone.
+#[test]
+fn backdrop_blur_softens_the_backdrop_only_inside_its_box() {
+    let mut renderer = renderer(12.0, 6.0);
+    renderer.draw(|frame| {
+        frame.rect(Rect::new(0.0, 0.0, 6.0, 6.0), Color::hex(0x000000));
+        frame.rect(Rect::new(6.0, 0.0, 6.0, 6.0), Color::hex(0xffffff));
+        frame.backdrop_blur(Rect::new(3.0, 0.0, 6.0, 6.0), 0.0, 2.0, frame.bounds());
+    });
+    let image = renderer.snapshot().unwrap();
+    let px = |x: usize, y: usize| image.pixels[y * 12 + x] & 0xff_ffff;
+    assert_eq!(px(0, 3), 0x000000, "left of the panel stays black");
+    assert_eq!(px(11, 3), 0xffffff, "right of the panel stays white");
+    let edge = px(6, 3) & 0xff;
+    assert!(edge > 10 && edge < 245, "the split is blurred: {edge}");
+    assert_eq!(px(3, 0), px(3, 5), "the blur is uniform down the panel");
+}
+
+/// The rounded corners of a blur panel keep the backdrop outside the arcs sharp.
+#[test]
+fn backdrop_blur_respects_rounded_corners() {
+    let mut renderer = renderer(12.0, 12.0);
+    let panel = Rect::new(2.0, 2.0, 8.0, 8.0);
+    renderer.draw(|frame| {
+        frame.rect(frame.bounds(), Color::hex(0x000000));
+        frame.rect(Rect::new(5.0, 2.0, 2.0, 8.0), Color::hex(0xffffff));
+        frame.backdrop_blur(panel, 5.0, 3.0, frame.bounds());
+    });
+    let image = renderer.snapshot().unwrap();
+    let px = |x: usize, y: usize| image.pixels[y * 12 + x] & 0xff_ffff;
+    assert_eq!(px(2, 2), 0x000000, "the corner outside the arc stays sharp");
+    assert_ne!(px(6, 6), 0x000000, "the middle of the panel is blurred");
+    assert_eq!(px(0, 0), 0x000000, "outside the panel is untouched");
+}
+
+/// A blur under a translucent background composites the rounded panel as one layer.
+#[test]
+fn backdrop_blur_shows_through_a_translucent_background() {
+    let mut renderer = renderer(8.0, 6.0);
+    renderer.draw(|frame| {
+        frame.rect(Rect::new(0.0, 0.0, 4.0, 6.0), Color::hex(0x000000));
+        frame.rect(Rect::new(4.0, 0.0, 4.0, 6.0), Color::hex(0xffffff));
+        let panel = Rect::new(2.0, 1.0, 4.0, 4.0);
+        frame.backdrop_blur(panel, 0.0, 1.0, frame.bounds());
+        frame.rounded(panel, 0.0, Color::hex(0xff0000).alpha(0.5));
+    });
+    let image = renderer.snapshot().unwrap();
+    let px = |x: usize, y: usize| image.pixels[y * 8 + x] & 0xff_ffff;
+    // Blurred greys under half-transparent red: the red channel stays near 255, green/blue
+    // reflect the blurred backdrop rather than a hard black or white.
+    let (left, right) = (px(3, 3), px(4, 3));
+    assert_ne!(left, right, "the split still shows through the panel");
+    assert!(left >> 16 > 100 && right >> 16 > 100);
+    assert!((left & 0xff) > 10 && (left & 0xff) < 245, "{left:06x}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Fades, captured pixels for transitions, checkerboards and the background image layer.
 
 use crate::draw::canvas::IRect;
-use crate::{Color, Frame, Rect};
+use crate::{Color, Corners, Frame, Rect};
 
 /// Pixels copied from a frame by [`Frame::capture`], to draw again without repainting them.
 ///
@@ -100,6 +100,55 @@ impl Frame<'_> {
         let result = paint(self);
         self.toward = outer;
         result
+    }
+
+    /// Blurs what is already drawn under `rect`, clipped to the frame and to `clip`, before
+    /// drawing the panel on top of it.
+    ///
+    /// `rect` and the corner `radius` are in logical pixels. The backdrop inside the rounded box
+    /// is softened by `blur` logical pixels (a box-blur approximation of a Gaussian of that
+    /// radius), and pixels written outside the box's rounded corners are left as they were. The
+    /// result is composited at the current opacity, so a drawing under [`Self::with_opacity`]
+    /// fades as a whole. Draw a translucent panel over it to show the blurred backdrop through
+    /// the panel; an opaque background hides it.
+    ///
+    /// What is blurred is the backdrop in `rect` itself, so the panel depends on everything
+    /// drawn beneath it; cpui marks that area dirty when what is behind it changes, and does
+    /// not cache the node as a plain background.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Rect};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // A frosted panel over a two-tone backdrop.
+    /// let page = frame.bounds();
+    /// frame.rect(Rect::new(0.0, 0.0, 150.0, 100.0), Color::hex(0x1c4532));
+    /// frame.rect(Rect::new(150.0, 0.0, 150.0, 100.0), Color::hex(0xdc2626));
+    /// let panel = Rect::new(80.0, 20.0, 140.0, 60.0);
+    /// frame.backdrop_blur(panel, 10.0, 8.0, page);
+    /// frame.rounded(panel, 10.0, Color::hex(0xffffff).alpha(0.55));
+    /// # });
+    /// ```
+    pub fn backdrop_blur(&mut self, rect: Rect, radius: impl Into<Corners>, blur: f32, clip: Rect) {
+        if !blur.is_finite() || blur <= 0.0 || self.opacity <= 0.0 {
+            return;
+        }
+        let area = self.area(rect);
+        if area.is_empty() {
+            return;
+        }
+        let radii = self.physical(radius.into());
+        let clip = self.clip(clip);
+        let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+        let target = area.intersect(clip).intersect(self.canvas.region).intersect(all);
+        if target.is_empty() {
+            return;
+        }
+        let blur = blur * self.scale;
+        let opacity = self.opacity.clamp(0.0, 1.0);
+        let buffers = &mut self.scratch.blur;
+        (self.canvas).backdrop_blur(area, radii, target, blur, opacity, buffers);
     }
 
     /// Copies the pixels now in `rect` (logical pixels, cut to the frame).

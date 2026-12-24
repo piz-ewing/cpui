@@ -9,6 +9,7 @@ use crate::parallel;
 use crate::text::glyphs::GlyphFormat;
 use crate::vector::{VectorScratch, draw_strokes_direct};
 
+mod blur;
 mod layer;
 mod shade;
 mod wall;
@@ -534,6 +535,8 @@ pub(crate) struct Scratch {
     pub(crate) vector: VectorScratch,
     /// Samples and rows of a capture blended scaled.
     pub(crate) layer: layer::LayerBuffers,
+    /// Pixels of a blurred backdrop.
+    pub(crate) blur: blur::BlurBuffers,
     /// Backdrop corner pixels saved around active rounded clips, stacked for nesting.
     pub(crate) corners: Vec<u32>,
     /// The colors of the gradient being drawn.

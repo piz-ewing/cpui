@@ -88,11 +88,13 @@ impl Context {
             let has_content = !matches!(self.elements[i], Content::Box | Content::Rule);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
                 && style.gradient.is_none()
+                && style.backdrop_blur <= 0.0
                 && style.border.is_none()
                 && !style.has_outset()
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
                 && style.gradient.is_none()
+                && style.backdrop_blur <= 0.0
                 && style.radius.max() == 0.0
                 && style.border.is_none()
                 && !style.has_outset()
@@ -174,6 +176,7 @@ impl Context {
         let cover = (self.opaque.iter().map(|&i| i as usize))
             .filter(|&i| {
                 self.opacities[i] >= 1.0
+                    && self.tree.nodes[i].style.backdrop_blur <= 0.0
                     && self.tree.transform_of(i).is_identity()
                     && !self.under_rounded_clip(i)
             })
@@ -226,11 +229,13 @@ impl Context {
             }
             return w * h;
         }
-        if let Some(moved) = self.moved_area(renderer) {
+        let blur = self.tree.nodes.iter().any(|node| node.style.backdrop_blur > 0.0);
+        if !blur && let Some(moved) = self.moved_area(renderer) {
             return self.declare_moved(renderer, &moved);
         }
 
         let mut area = 0.0;
+        self.damage_rects.clear();
         let n = self.paints.len().max(self.painted.len());
         for i in 0..n {
             let (now, before) = (self.paints.get(i), self.painted.get(i));
@@ -244,10 +249,30 @@ impl Context {
             for entry in now.into_iter().chain(moved) {
                 let rect = entry.ink;
                 if rect.w > 0.0 && rect.h > 0.0 {
-                    renderer.damage_next_frame(rect);
+                    self.damage_rects.push(rect);
                     area += rect.w * rect.h;
                 }
             }
+        }
+        // A blurred node paints from what is drawn beneath it. When any of that changes, redraw
+        // the node too, so its backdrop is blurred from the new pixels.
+        if blur && !self.damage_rects.is_empty() {
+            for i in 0..self.paints.len() {
+                if self.tree.nodes[i].style.backdrop_blur <= 0.0 {
+                    continue;
+                }
+                let ink = self.paints[i].ink;
+                if !visible(ink)
+                    || self.damage_rects.iter().any(|&rect| contains(rect, ink))
+                    || !self.damage_rects.iter().any(|&rect| visible(rect.intersect(ink)))
+                {
+                    continue;
+                }
+                self.damage_rects.push(ink);
+            }
+        }
+        for &rect in &self.damage_rects {
+            renderer.damage_next_frame(rect);
         }
         if area == 0.0 {
             // Nothing changed: declare an empty area so only buffer rotation misses are redrawn.
@@ -534,6 +559,7 @@ impl Context {
             }
             (g.colors, g.at, g.via).hash(&mut h);
         }
+        style.backdrop_blur.to_bits().hash(&mut h);
         style.border_style.hash(&mut h);
         for line in [style.border, style.ring] {
             // A border is not a ring of the same width and color.

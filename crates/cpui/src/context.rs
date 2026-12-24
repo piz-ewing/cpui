@@ -812,6 +812,8 @@ pub struct Context {
     chain: Vec<bool>,
     /// Layer-0 non-base paint rects seen so far in `declare_hints`, to block overlapping bases.
     non_base: Vec<Rect>,
+    /// Damage rectangles of a frame, before backdrop nodes widen them.
+    damage_rects: Vec<Rect>,
 
     /// What each node paints, compared with the last frame to find damage.
     paints: Vec<damage::Paint>,
@@ -1097,6 +1099,7 @@ impl Context {
             based: Vec::new(),
             chain: Vec::new(),
             non_base: Vec::with_capacity(damage::NON_BASE_LIMIT),
+            damage_rects: Vec::new(),
             paints: Vec::new(),
             painted: Vec::new(),
             scrolled: Vec::new(),
