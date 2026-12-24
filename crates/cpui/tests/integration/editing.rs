@@ -511,6 +511,35 @@ impl App for PasteTaker {
     }
 }
 
+#[derive(Default)]
+struct ClaimedPaste {
+    value: String,
+    taken: Option<String>,
+    target: Option<cpui::Response>,
+}
+
+impl App for ClaimedPaste {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if let Some(target) = self.target {
+            ui.focus(&target);
+        }
+        let response = ui.text_input(&mut self.value).response();
+        self.taken = ui.take_pasted_text();
+        self.target = Some(response);
+    }
+}
+
+#[test]
+fn a_focused_input_keeps_the_paste_from_a_custom_editor() {
+    let mut harness = sized(ClaimedPaste::default(), 600.0, 400.0);
+    harness.frame();
+    harness.ctx.input.push_shortcut(Shortcut::command('v'));
+    harness.ctx.input.text.push_str("粘贴");
+    harness.frame();
+    assert_eq!(harness.app.value, "粘贴");
+    assert_eq!(harness.app.taken, None);
+}
+
 #[test]
 fn a_custom_editor_takes_pasted_text_once_and_keeps_the_shortcut() {
     let mut harness = sized(PasteTaker::default(), 600.0, 400.0);

@@ -935,6 +935,15 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn take_pasted_text(&mut self) -> Option<String> {
+        let available = self
+            .ctx
+            .input
+            .shortcuts
+            .iter()
+            .any(|&shortcut| shortcut.pastes() && !self.ctx.shortcut_claimed(shortcut));
+        if !available {
+            return None;
+        }
         self.ctx.input.take_pasted_text()
     }
 
