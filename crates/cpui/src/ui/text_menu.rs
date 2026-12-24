@@ -1,6 +1,6 @@
 //! The edit menu a right click opens on a text input or selectable text.
 
-use super::Ui;
+use super::{Response, Ui};
 use crate::context::EditCommand;
 use crate::id::Id;
 use crate::input::{Key, Shortcut};
@@ -39,6 +39,23 @@ impl TextMenu {
 }
 
 impl Ui<'_> {
+    /// Returns the selected text of a selectable text, if any.
+    pub fn selected_text(&self, target: &Response) -> Option<String> {
+        let (id, cursor) = self.ctx.text_selection?;
+        if id != target.id() || !cursor.has_selection() {
+            return None;
+        }
+        let &(_, node) = self.ctx.selectables.iter().find(|(widget, _)| *widget == id)?;
+        Some(self.ctx.text_of_node(node)[cursor.selection()].to_owned())
+    }
+
+    /// Selects all text of a selectable text.
+    pub fn select_all_text(&mut self, target: &Response) {
+        if self.ctx.selectables.iter().any(|&(id, _)| id == target.id()) {
+            self.ctx.edit_command = Some((target.id(), EditCommand::SelectAll));
+        }
+    }
+
     /// Shows the edit menu of the text input or selectable text a right click was on, unless the
     /// app gives it a context menu of its own, and sends the chosen command to it.
     pub(crate) fn text_menu(&mut self) {

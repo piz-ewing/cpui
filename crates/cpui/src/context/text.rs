@@ -458,7 +458,7 @@ impl Context {
         }
     }
 
-    fn text_of_node(&self, node: u32) -> &str {
+    pub(crate) fn text_of_node(&self, node: u32) -> &str {
         match &self.elements[node as usize] {
             Content::Text { text, .. } | Content::Rich { text, .. } => {
                 &self.strings[text.start as usize..text.end as usize]
