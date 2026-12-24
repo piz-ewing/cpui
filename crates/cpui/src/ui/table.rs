@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::ops::RangeInclusive;
 
-use cpui_render::Rect;
+use cpui_render::{Color, Rect};
 
 use super::list::{RowHeight, Rows};
 use super::scroll::{ScrollSetup, Scrollbar};
@@ -454,6 +454,7 @@ pub struct Table<'u, 'a> {
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
     selection: Option<&'u mut BTreeSet<usize>>,
+    cell_selection: Option<&'u mut BTreeSet<(usize, usize)>>,
     sort: Option<&'u mut Option<Sort>>,
     column_widths: Option<&'u mut Vec<f32>>,
     setup: ScrollSetup,
@@ -557,6 +558,7 @@ impl<'a> Ui<'a> {
             height: None,
             selected: None,
             selection: None,
+            cell_selection: None,
             sort: None,
             column_widths: None,
             setup: ScrollSetup::default(),
@@ -794,6 +796,35 @@ impl<'u, 'a> Table<'u, 'a> {
         self
     }
 
+    /// Selects cells, one by clicking, a rectangle by dragging or Shift + clicking, and toggles one
+    /// with Command + clicking. A secondary click inside the selection keeps it.
+    ///
+    /// Cells past the end of the rows or columns are taken out of it. [`TableResponse::changed`]
+    /// is true when the selection changed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::collections::BTreeSet;
+    /// # use cpui::TableColumn;
+    /// # let mut picked = BTreeSet::new();
+    /// # let rows = [["Alpha", "1"], ["Beta", "2"]];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Size")];
+    /// let table = ui.table(&columns, rows.len()).cell_selection(&mut picked).show(|row, i| {
+    ///     row.text(rows[i][0]);
+    ///     row.text(rows[i][1]);
+    /// });
+    /// if table.changed() {
+    ///     // Copy the selected cells.
+    /// }
+    /// # });
+    /// ```
+    pub fn cell_selection(mut self, cells: &'u mut BTreeSet<(usize, usize)>) -> Self {
+        self.cell_selection = Some(cells);
+        self
+    }
+
     /// Binds the widths of [resizable](TableColumn::resizable) columns, to keep them.
     ///
     /// One logical-pixel width per column; negative means declared. An empty vector is filled.
@@ -884,12 +915,14 @@ impl<'u, 'a> Table<'u, 'a> {
             height,
             selected: bound,
             mut selection,
+            mut cell_selection,
             sort,
             mut column_widths,
             setup,
         } = self;
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
+        let columns_len = columns.len();
         let mut selected = match bound.as_deref() {
             Some(&row) => row,
             None => ui.local((table, "selected"), || None::<usize>),
@@ -909,7 +942,7 @@ impl<'u, 'a> Table<'u, 'a> {
             Key::Enter,
         ];
         let mut keys = KeySet::of(&keys);
-        if selection.is_some() {
+        if selection.is_some() || cell_selection.is_some() {
             keys = keys.union(KeySet::of(&[Key::SelectAll]));
         }
         // Columns wider than the table scroll across, which Left and Right then do.
@@ -966,6 +999,18 @@ impl<'u, 'a> Table<'u, 'a> {
                 selection_changed |= select_range(set, 0..=rows - 1);
             }
         }
+        let mut cell_selection_changed = false;
+        if let Some(set) = cell_selection.as_deref_mut() {
+            let before_cells = set.len();
+            set.retain(|&(row, column)| row < rows && column < columns_len);
+            if set.len() != before_cells {
+                cell_selection_changed = true;
+            }
+            if select_all && rows > 0 && columns_len > 0 {
+                cell_selection_changed |=
+                    select_cell_rect(set, (0, 0), (rows - 1, columns_len - 1));
+            }
+        }
         let highlighted = moved.or(before);
         let seen = ui.local((table, "seen"), || None::<usize>);
         let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
@@ -1005,7 +1050,21 @@ impl<'u, 'a> Table<'u, 'a> {
         }
         let mut recorded_cells =
             ui.ctx.table_cells.remove(&table).map_or_else(Vec::new, |(cells, _)| cells);
+        let pointer_cell = ui.ctx.input.pointer.and_then(|at| {
+            recorded_cells.iter().find_map(|cell| {
+                let node = ui.ctx.full_rect_of(cell.node)?;
+                let rect = Rect::new(node.x, cell.row_rect.y, node.w, cell.row_rect.h);
+                (rect.contains(at.0, at.1) && cell.row < rows && cell.column < columns_len)
+                    .then_some((cell.row, cell.column))
+            })
+        });
         recorded_cells.clear();
+        let mut cell_anchor = ui
+            .local((table, "cell_anchor"), || None::<(usize, usize)>)
+            .filter(|&(row, column)| row < rows && column < columns_len);
+        let has_cell_selection = cell_selection.is_some();
+        let mut pressed_cell = None;
+        let mut secondary_cell = None;
         ui.nested(table, |ui| {
             if let Some(row) = reveal.filter(|&row| row < rows)
                 && let Some(state) = ui.ctx.scroll.get_mut(&table)
@@ -1052,6 +1111,17 @@ impl<'u, 'a> Table<'u, 'a> {
             ui.virtual_list(shown, list, setup, false, |ui, index| {
                 let id = ui.next_id(Kind::Row);
                 let hit = ui.respond(id);
+                if has_cell_selection
+                    && let Some(cell) = pointer_cell
+                    && cell.0 == index
+                {
+                    if hit.press_started {
+                        pressed_cell = Some(cell);
+                    }
+                    if hit.secondary_clicked {
+                        secondary_cell = Some(cell);
+                    }
+                }
                 if hit.clicked {
                     clicked = Some(index);
                 }
@@ -1076,6 +1146,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 let hover = (ui.ctx).animate(id, 0, if hit.hovered { 1.0 } else { 0.0 });
                 let on = match selection.as_deref() {
                     Some(set) => set.contains(&index),
+                    None if has_cell_selection => false,
                     None => highlighted == Some(index),
                 };
                 let background = if on {
@@ -1095,6 +1166,8 @@ impl<'u, 'a> Table<'u, 'a> {
                         open: None,
                         hit,
                         recorded: &mut recorded_cells,
+                        selected_cells: cell_selection.as_deref(),
+                        saved_color: None,
                     };
                     row(&mut cells, index);
                     cells.finish();
@@ -1124,11 +1197,64 @@ impl<'u, 'a> Table<'u, 'a> {
             selection_changed |= select_clicked(set, clicks, &mut anchor);
         }
         ui.local_mut((table, "anchor"), || None::<usize>, |a| *a = anchor);
+        if let Some(set) = cell_selection {
+            match (secondary_cell, pressed_cell) {
+                (Some(cell), _) => {
+                    if !set.contains(&cell) {
+                        set.clear();
+                        set.insert(cell);
+                        cell_selection_changed = true;
+                    }
+                }
+                (None, Some(cell)) => {
+                    if command {
+                        if !set.remove(&cell) {
+                            set.insert(cell);
+                        }
+                        cell_anchor = None;
+                        cell_selection_changed = true;
+                    } else if shift {
+                        if let Some(start) = cell_anchor.or_else(|| set.iter().next().copied()) {
+                            cell_selection_changed |= select_cell_rect(set, start, cell);
+                        }
+                    } else {
+                        cell_anchor = Some(cell);
+                        if set.len() != 1 || !set.contains(&cell) {
+                            set.clear();
+                            set.insert(cell);
+                            cell_selection_changed = true;
+                        }
+                    }
+                }
+                (None, None) => {}
+            }
+            if ui.ctx.input.down {
+                if let (Some(start), Some(cell)) = (cell_anchor, pointer_cell) {
+                    cell_selection_changed |= select_cell_rect(set, start, cell);
+                }
+            } else if let Some(start) = cell_anchor {
+                if let Some(cell) = pointer_cell {
+                    cell_selection_changed |= select_cell_rect(set, start, cell);
+                }
+                cell_anchor = None;
+            }
+            if !ui.ctx.input.down && !ui.ctx.input.pressed {
+                cell_anchor = None;
+            }
+        }
+        ui.local_mut(
+            (table, "cell_anchor"),
+            || None::<(usize, usize)>,
+            |a| *a = cell_anchor,
+        );
         // Recorded once the scroll area exists, so a first-frame selection scrolls in next frame.
         if viewport.is_some() {
             ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = selected);
         }
-        response.changed = (chosen.is_some() && chosen != before) || dropped || selection_changed;
+        response.changed = (chosen.is_some() && chosen != before)
+            || dropped
+            || selection_changed
+            || cell_selection_changed;
         let mut sort_changed = false;
         if let (Some(column), Some(sort)) = (sorted, sort) {
             *sort = Sort::toggled(*sort, column);
@@ -1216,6 +1342,27 @@ fn select_range(set: &mut BTreeSet<usize>, range: RangeInclusive<usize>) -> bool
     if !same {
         set.clear();
         set.extend(range);
+    }
+    !same
+}
+
+/// Makes `set` exactly the cells from `a` to `b`, a rectangle. Returns whether it changed.
+fn select_cell_rect(
+    set: &mut BTreeSet<(usize, usize)>,
+    a: (usize, usize),
+    b: (usize, usize),
+) -> bool {
+    let (r0, r1) = (a.0.min(b.0), a.0.max(b.0));
+    let (c0, c1) = (a.1.min(b.1), a.1.max(b.1));
+    let len = (r1 - r0 + 1) * (c1 - c0 + 1);
+    let same = set.len() == len && set.first() == Some(&(r0, c0)) && set.last() == Some(&(r1, c1));
+    if !same {
+        set.clear();
+        for row in r0..=r1 {
+            for column in c0..=c1 {
+                set.insert((row, column));
+            }
+        }
     }
     !same
 }
@@ -1453,6 +1600,8 @@ pub struct TableRow<'r, 'a> {
     open: Option<(Id, [u32; KINDS])>,
     hit: Response,
     recorded: &'r mut Vec<TableCell>,
+    selected_cells: Option<&'r BTreeSet<(usize, usize)>>,
+    saved_color: Option<Option<Color>>,
 }
 
 impl<'a> TableRow<'_, 'a> {
@@ -1557,9 +1706,19 @@ impl<'a> TableRow<'_, 'a> {
         let width = self.widths.get(self.column).copied().unwrap_or(-1.0);
         let column_index = self.column;
         self.column += 1;
+        let selected = self
+            .selected_cells
+            .is_some_and(|cells| cells.contains(&(self.row, column_index)));
         let ui = &mut *self.ui;
         let id = ui.next_id(Kind::Container);
-        let node = ui.open(column.cell(width), Content::Box);
+        let mut style = column.cell(width);
+        if selected {
+            let theme = ui.ctx.theme;
+            style = style.bg(theme.accent);
+            self.saved_color = Some(ui.text_color);
+            ui.text_color = Some(theme.accent_foreground);
+        }
+        let node = ui.open(style, Content::Box);
         ui.widget(id, node, true);
         self.recorded.push(TableCell {
             row: self.row,
@@ -1572,6 +1731,9 @@ impl<'a> TableRow<'_, 'a> {
     }
 
     fn close_cell(&mut self) {
+        if let Some(prev) = self.saved_color.take() {
+            self.ui.text_color = prev;
+        }
         if let Some((parent, counts)) = self.open.take() {
             let ui = &mut *self.ui;
             ui.ctx.tree.close();
