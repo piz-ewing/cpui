@@ -164,3 +164,88 @@ fn dragging_from_blank_space_selects_a_rich_text_area() {
         Some("first line\nsecond line")
     );
 }
+
+#[test]
+fn custom_context_menu_copies_selected_text_and_selects_all() {
+    use cpui_test::Role;
+
+    #[derive(Default)]
+    struct MenuPage {
+        rect: Rect,
+        chosen: Option<String>,
+        selection: Option<String>,
+        open: bool,
+    }
+
+    impl App for MenuPage {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let response = ui
+                .column()
+                .w(300.0)
+                .h(140.0)
+                .p(10.0)
+                .selectable_text()
+                .children(|ui| {
+                    ui.rich_text::<()>(|t| {
+                        t.text("hello world");
+                    })
+                    .w_fill()
+                    .selectable()
+                    .response()
+                });
+            self.rect = response.rect();
+            let action = ui.context_menu(&response).children(|ui| {
+                let select_all = ui.menu_item("Select all").clicked();
+                let copy = ui.menu_item("Copy").clicked();
+                if select_all {
+                    Some("select_all")
+                } else if copy {
+                    Some("copy")
+                } else {
+                    None
+                }
+            });
+            if let Some(action) = action {
+                match action {
+                    Some("select_all") => ui.select_all_text(&response),
+                    Some("copy") => {
+                        let text = ui.selected_text(&response);
+                        if let Some(text) = text.clone() {
+                            ui.copy_text(text);
+                        }
+                        self.chosen = text;
+                    }
+                    _ => {}
+                }
+            }
+            self.selection = ui.selected_text(&response);
+            self.open = ui.context_menu_open();
+        }
+    }
+
+    let mut harness = window(MenuPage::default());
+    harness.frame();
+    let r = harness.app.rect;
+    let y = r.y + r.h / 2.0;
+    harness.press_at((r.x, y));
+    harness.move_to((r.x + 50.0, y));
+    harness.release();
+    harness.frame();
+    let selected = harness.app.selection.clone().expect("partial selection");
+    assert!(selected.starts_with("hello"), "selected {selected:?}");
+    assert!(selected.len() < "hello world".len());
+
+    harness.secondary_click_at((r.x + 2.0, y));
+    harness.frame();
+    assert!(harness.app.open);
+    harness.click_at(harness.get(Role::MenuItem, "Copy").center());
+    harness.frame();
+    assert_eq!(harness.app.chosen.as_deref(), Some(selected.as_str()));
+
+    harness.secondary_click_at((r.x + 2.0, y));
+    harness.frame();
+    harness.click_at(harness.get(Role::MenuItem, "Select all").center());
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.selection.as_deref(), Some("hello world"));
+}
