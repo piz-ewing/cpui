@@ -438,6 +438,8 @@ pub struct Context {
     node_scopes: Vec<u32>,
     /// Input for the next frame, written by the window layer.
     pub input: Input,
+    /// Whether a file drop target took the file hover this pass.
+    pub(crate) file_hover_claimed: bool,
 
     pub(crate) tree: Tree,
     pub(crate) elements: Vec<Content>,
@@ -891,6 +893,7 @@ impl Context {
             theme_scopes: Vec::new(),
             node_scopes: Vec::new(),
             input: Input::default(),
+            file_hover_claimed: false,
             tree: Tree::default(),
             elements: Vec::new(),
             strings: String::new(),
@@ -1392,6 +1395,7 @@ impl Context {
         self.focus_claimed = false;
         self.ime = None;
         self.keyboard_activation = None;
+        self.file_hover_claimed = false;
     }
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.

@@ -24,6 +24,7 @@ mod dialog;
 mod drawer;
 mod dropdown_menu;
 mod editing;
+mod file_drop_target;
 mod floating_panel;
 mod focus;
 mod focus_return;
