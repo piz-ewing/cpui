@@ -448,6 +448,8 @@ pub struct Table<'u, 'a> {
     columns: &'u [TableColumn<'u>],
     rows: usize,
     row_height: f32,
+    /// Whether the header row is shown.
+    header: bool,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
@@ -488,6 +490,7 @@ impl<'a> Ui<'a> {
             columns,
             rows,
             row_height,
+            header: true,
             height: None,
             selected: None,
             selection: None,
@@ -516,6 +519,30 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn row_height(mut self, row_height: impl Length) -> Self {
         self.row_height = self.ui.ctx.theme.taller(row_height.px().max(1.0));
+        self
+    }
+
+    /// Shows the header row when `show` is true. The default is shown.
+    ///
+    /// A hidden header has no titles, resize handles or sort buttons, and the table leaves out
+    /// its height.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # let rows = [("a", "b"), ("c", "d")];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Value")];
+    /// ui.table(&columns, rows.len()).header(false).show(|row, i| {
+    ///     let (name, value) = rows[i];
+    ///     row.text(name);
+    ///     row.text(value);
+    /// });
+    /// # });
+    /// ```
+    pub fn header(mut self, show: bool) -> Self {
+        self.header = show;
         self
     }
 
@@ -790,6 +817,7 @@ impl<'u, 'a> Table<'u, 'a> {
             columns,
             rows,
             row_height,
+            header: show_header,
             height,
             selected: bound,
             mut selection,
@@ -885,7 +913,10 @@ impl<'u, 'a> Table<'u, 'a> {
             ..setup
         };
         let bar = across_bar.make_room(Style::default(), false, wide).padding.bottom;
-        let fitted = (rows + 1) as f32 * row_height + 3.0 + bar;
+        let header_rows = usize::from(show_header);
+        let fitted = (rows + header_rows) as f32 * row_height
+            + if show_header { 3.0 } else { 2.0 }
+            + bar;
         let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
         let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
@@ -922,27 +953,29 @@ impl<'u, 'a> Table<'u, 'a> {
                     ui.ctx.stop_scrolling(table);
                 }
             }
-            let current = sort.as_deref().copied();
-            let content = content_width(columns, &widths);
-            // The header scrolls across with the rows. A column, so that clipping it does not
-            // keep its content from sizing a table.
-            let offset = ui.scroll_state(across, ui.has_corner(table)).offset;
-            let band = Style {
-                clip: true,
-                ..setup.make_room(Style::column().w_fill().h(row_height), true, false)
-            };
-            let band = ui.open(band, Content::Box);
-            let scale = ui.effective_scale();
-            ui.ctx.tree.nodes[band as usize].scroll = (scroll_px(offset, scale), 0);
-            ui.pan(band);
-            ui.ctx.followers.push((table, band));
-            let header = row_style.h(row_height).min_w(content);
-            sorted = ui.table_header(table, columns, current, &mut widths, header);
-            ui.ctx.tree.close();
+            if show_header {
+                let current = sort.as_deref().copied();
+                let content = content_width(columns, &widths);
+                // The header scrolls across with the rows. A column, so that clipping it does not
+                // keep its content from sizing a table.
+                let offset = ui.scroll_state(across, ui.has_corner(table)).offset;
+                let band = Style {
+                    clip: true,
+                    ..setup.make_room(Style::column().w_fill().h(row_height), true, false)
+                };
+                let band = ui.open(band, Content::Box);
+                let scale = ui.effective_scale();
+                ui.ctx.tree.nodes[band as usize].scroll = (scroll_px(offset, scale), 0);
+                ui.pan(band);
+                ui.ctx.followers.push((table, band));
+                let header_style = row_style.h(row_height).min_w(content);
+                sorted = ui.table_header(table, columns, current, &mut widths, header_style);
+                ui.ctx.tree.close();
+                ui.separator();
+            }
             if !disabled {
                 ui.focus_order(table, node);
             }
-            ui.separator();
             let list = Style::column().fill();
             let shown = Rows {
                 count: rows,
