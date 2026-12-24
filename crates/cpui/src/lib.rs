@@ -152,7 +152,8 @@ pub use cpui_render::{
     CellSpan, Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font,
     FontError, FontFeature, FontFeatures, FontKind, FontSet, FontSpec, FontStack, FontSystem,
     FontWeight, FontWeights, Frame, GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path,
-    Rect, Snapshot, Stroke, StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
+    Rect, Snapshot, Stroke, StrokeStyle, SubpixelOrder, TextAntialias, TextCluster, Wallpaper,
+    WallpaperFit,
 };
 pub use date::{Date, Time};
 pub use drag_out::{DragEnd, DragOut};

@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cpui_render::{Color, Rect, Renderer, TextAntialias};
+use cpui_render::{Color, Rect, Renderer, TextAntialias, Wallpaper};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -415,6 +415,8 @@ pub struct FrameOutput {
 /// ```
 pub struct Context {
     pub(crate) theme: Theme,
+    /// Window background image showing through surfaces; see [`Ui::set_wallpaper`](crate::Ui::set_wallpaper).
+    pub(crate) wallpaper: Option<Arc<Wallpaper>>,
     pub(crate) locale: Locale,
     pub(crate) zoom: f32,
     /// Light and dark.
@@ -872,6 +874,7 @@ impl Context {
         let theme = theme.with_text_scale(1.0);
         Context {
             theme,
+            wallpaper: None,
             locale: Locale::en(),
             zoom: 1.0,
             themes: [theme; 2],
@@ -1228,6 +1231,7 @@ impl Context {
     /// `renderer`.
     fn sync_renderer(&self, renderer: &mut Renderer) {
         renderer.set_background(self.theme.background);
+        renderer.set_wallpaper(self.wallpaper.clone());
         if let Some(antialias) = self.text_antialias {
             renderer.set_text_antialias(antialias);
         }

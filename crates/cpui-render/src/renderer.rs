@@ -1126,6 +1126,14 @@ impl Renderer {
     /// # }
     /// ```
     pub fn set_wallpaper(&mut self, wallpaper: Option<Arc<Wallpaper>>) {
+        let unchanged = match (&self.wallpaper, &wallpaper) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
         self.wallpaper = wallpaper;
         self.wall_map.0.clear();
         self.stale = true;

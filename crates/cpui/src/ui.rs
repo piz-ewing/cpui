@@ -449,6 +449,29 @@ impl<'a> Ui<'a> {
         self.ctx.set_themes(light, dark);
     }
 
+    /// Sets or removes this window's background image, effective immediately.
+    ///
+    /// The image shows through the window background and the plain surface backgrounds of the
+    /// interface; rounded cards, controls and overlays drawn over them stay opaque. Build the
+    /// image from premultiplied pixels with [`Wallpaper::new`](crate::Wallpaper::new) and share
+    /// one [`Arc`](std::sync::Arc) between windows. Pass `None` to remove it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use cpui::{Wallpaper, WallpaperFit};
+    /// # cpui::doctest::show(move |ui| {
+    /// let rgba = [255, 0, 0, 255, 0, 0, 255, 255];
+    /// let image = Wallpaper::new(2, 1, &rgba, 0.25, WallpaperFit::Fill).unwrap();
+    /// ui.set_wallpaper(Some(Arc::new(image)));
+    /// ui.text("Shown over the window background");
+    /// # });
+    /// ```
+    pub fn set_wallpaper(&mut self, wallpaper: Option<std::sync::Arc<crate::Wallpaper>>) {
+        self.ctx.wallpaper = wallpaper;
+    }
+
     /// Sets light, dark or system appearance, effective immediately.
     ///
     /// # Examples

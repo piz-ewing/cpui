@@ -75,6 +75,7 @@ mod transform;
 mod tree;
 mod values;
 mod variants;
+mod wallpaper;
 mod webp;
 mod widgets;
 mod windows;
