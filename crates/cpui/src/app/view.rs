@@ -25,6 +25,7 @@ use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native, screens};
+use crate::style::Edges;
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
 use crate::wrap;
@@ -92,6 +93,33 @@ fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
         Appearance::Light => Some(WinitTheme::Light),
         Appearance::Dark => Some(WinitTheme::Dark),
     }
+}
+
+/// The effective frame margin of `window`: the configured margin when the window draws its own
+/// frame and is not maximized or full screen, and zero otherwise.
+fn effective_frame_margin(options: &Options, decorated: bool, window: &WinitWindow) -> Edges {
+    if decorated || platform::is_maximized(window) || platform::is_fullscreen(window) {
+        return Edges::default();
+    }
+    let margin = options.frame_margin;
+    let px = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+    Edges {
+        left: px(margin.left),
+        right: px(margin.right),
+        top: px(margin.top),
+        bottom: px(margin.bottom),
+    }
+}
+
+/// Whether `at` (logical window pixels) lies in the content area of a `size` window inside
+/// `margin`; points in the margin are outside the content.
+fn inside_content(at: (f32, f32), size: (f32, f32), margin: Edges) -> bool {
+    let (x, y) = at;
+    let (w, h) = (
+        (size.0 - margin.left - margin.right).max(0.0),
+        (size.1 - margin.top - margin.bottom).max(0.0),
+    );
+    x >= margin.left && x < margin.left + w && y >= margin.top && y < margin.top + h
 }
 
 /// The edge or corner by which a press at `at` resizes a `size` window, in logical pixels.
@@ -578,8 +606,17 @@ impl View {
     ) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
+        let margin = {
+            let window = self.surface.as_ref()?;
+            effective_frame_margin(
+                &self.options,
+                self.decorated(self.transparent),
+                &window.window,
+            )
+        };
         let View { ctx, surface, .. } = self;
         let surface = surface.as_mut()?;
+        ctx.window_margin = margin;
         #[cfg(windows)]
         surface.native.clock.clear_frame();
         if self.minimized || !self.visible {
@@ -967,11 +1004,19 @@ impl View {
         let scale = self.input_scale();
         // The system's frame has the edges of a window that keeps one, but the top.
         let framed = self.has_sizing_frame(self.transparent);
+        let margin =
+            effective_frame_margin(&self.options, self.decorated(self.transparent), &window);
         let edge = at.and_then(|at| {
             let size = window.inner_size().to_logical::<f32>(scale);
+            // The edges belong to the content inside the transparent frame margin.
+            let content_at = (at.0 - margin.left, at.1 - margin.top);
+            let content = (
+                (size.width - margin.left - margin.right).max(0.0),
+                (size.height - margin.top - margin.bottom).max(0.0),
+            );
             // A button in a title bar keeps all of itself, as the close button its corner.
-            edge_at(at, (size.width, size.height))
-                .filter(|_| !framed || at.1 < EDGE)
+            edge_at(content_at, content)
+                .filter(|_| !framed || content_at.1 < EDGE)
                 .filter(|_| !self.ctx.title_bar_widget_at(at.0, at.1))
         });
         if edge != self.edge {
@@ -1245,6 +1290,21 @@ impl View {
                 let p = position.to_logical::<f32>(scale);
                 if self.track_edge(Some((p.x, p.y))) {
                     return;
+                }
+                // The frame margin is outside the content, like the area beyond the window: it
+                // takes no hover or press, while a drag that began inside keeps its last point.
+                let margin = self.ctx.window_margin;
+                if margin != Edges::default()
+                    && let Some(window) = self.window()
+                {
+                    let size = window.inner_size().to_logical::<f32>(scale);
+                    if !inside_content((p.x, p.y), (size.width, size.height), margin) {
+                        self.ctx.pointer_left();
+                        if self.ctx.hover_changed() || self.ctx.is_dragging() {
+                            self.redraw();
+                        }
+                        return;
+                    }
                 }
                 self.ctx.input.pointer = Some((p.x, p.y));
                 self.ctx.pointer_outside = false;
@@ -1780,6 +1840,42 @@ mod tests {
         assert_eq!(at(2.0, 10.0), Some(To::NorthWest));
         assert_eq!(at(390.0, 298.0), Some(To::SouthEast));
         assert_eq!(at(-1.0, 150.0), None, "outside the window");
+    }
+
+    #[test]
+    fn a_frame_margin_moves_the_resize_edges_inside_the_content() {
+        use ResizeDirection as To;
+        let margin = Edges {
+            left: 20.0,
+            right: 20.0,
+            top: 30.0,
+            bottom: 16.0,
+        };
+        let at = |x: f32, y: f32| {
+            edge_at(
+                (x - margin.left, y - margin.top),
+                (
+                    400.0 - margin.left - margin.right,
+                    300.0 - margin.top - margin.bottom,
+                ),
+            )
+        };
+        assert_eq!(at(200.0, 150.0), None);
+        assert_eq!(at(2.0, 150.0), None, "the margin is not a resize edge");
+        assert_eq!(at(22.0, 150.0), Some(To::West));
+        assert_eq!(at(200.0, 32.0), Some(To::North));
+        assert_eq!(at(20.0 + 360.0 - 2.0, 150.0), Some(To::East));
+        assert_eq!(at(22.0, 32.0), Some(To::NorthWest));
+        assert_eq!(at(22.0, 300.0 - margin.bottom - 2.0), Some(To::SouthWest));
+        assert!(!inside_content((2.0, 150.0), (400.0, 300.0), margin));
+        assert!(!inside_content((200.0, 10.0), (400.0, 300.0), margin));
+        assert!(inside_content((20.0, 30.0), (400.0, 300.0), margin));
+        assert!(inside_content((379.0, 283.0), (400.0, 300.0), margin));
+        assert!(inside_content(
+            (200.0, 150.0),
+            (400.0, 300.0),
+            Edges::default()
+        ));
     }
 
     #[test]

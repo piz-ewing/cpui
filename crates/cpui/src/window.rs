@@ -12,7 +12,7 @@ use winit::raw_window_handle::{
 use crate::app::Options;
 use crate::id::Id;
 use crate::platform;
-use crate::style::Length;
+use crate::style::{Edges, Length};
 use crate::ui::Ui;
 
 /// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are, in
@@ -435,6 +435,37 @@ impl Ui<'_> {
     /// ```
     pub fn set_window_maximized(&mut self, maximized: bool) {
         self.ctx.maximize_window = Some(maximized);
+    }
+
+    /// Returns the effective [frame margin](Options::frame_margin) in logical pixels: the margin
+    /// given in the options on a window without system decorations, or zero while maximized, in
+    /// full screen, or with the system's own decorations.
+    ///
+    /// Draw the window's content inside this margin and any frame that overhangs it in the
+    /// margin. It changes with the window's state without a frame of its own, so read it every
+    /// frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let margin = ui.window_margin();
+    /// let (w, h) = ui.window_size();
+    /// let surface = ui.theme().surface;
+    /// ui.column()
+    ///     .absolute()
+    ///     .left(margin.left)
+    ///     .top(margin.top)
+    ///     .w((w - margin.left - margin.right).max(0.0))
+    ///     .h((h - margin.top - margin.bottom).max(0.0))
+    ///     .bg(surface)
+    ///     .children(|ui| {
+    ///         ui.text("Content");
+    ///     });
+    /// # });
+    /// ```
+    pub fn window_margin(&self) -> Edges {
+        self.ctx.window_margin
     }
 
     /// Shows or hides the system's title bar and border after this frame.

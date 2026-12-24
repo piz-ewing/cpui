@@ -37,7 +37,7 @@ use crate::locale::Locale;
 use crate::motion::{Easing, Motion, MotionEffect, Spring, SpringValue};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
-use crate::style::{Align, Style};
+use crate::style::{Align, Edges, Style};
 use crate::theme::Theme;
 use crate::ui::list::{ListRows, RowGoal, RowRequest};
 use crate::ui::text_input::{Followed, TextRequest};
@@ -536,6 +536,8 @@ pub struct Context {
     pub(crate) window_position: Option<(f32, f32)>,
     /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
     pub(crate) window_maximized: bool,
+    /// The effective frame margin of the window for this frame; see [`Options::frame_margin`].
+    pub(crate) window_margin: Edges,
     pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
@@ -956,6 +958,7 @@ impl Context {
             maximize_window: None,
             window_position: None,
             window_maximized: false,
+            window_margin: Edges::default(),
             window_focused: true,
             position_read: std::cell::Cell::new(false),
             native: None,

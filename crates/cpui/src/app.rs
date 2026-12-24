@@ -11,7 +11,7 @@ use winit::event_loop::EventLoop;
 
 use crate::action::Keymap;
 use crate::locale::Locale;
-use crate::style::Length;
+use crate::style::{Edges, Length};
 use crate::theme::Theme;
 use crate::ui::{Bitmap, Ui};
 use crate::window::Window;
@@ -626,6 +626,8 @@ pub struct Options {
     pub decorations: bool,
     /// Show what is behind the window where nothing is drawn. See [`Options::transparent`].
     pub transparent: bool,
+    /// Transparent margin inside the window for a custom frame. See [`Options::frame_margin`].
+    pub frame_margin: Edges,
     /// Let the pointer through to what is behind. See [`Options::click_through`].
     pub click_through: bool,
     /// Take the keyboard focus when opening. See [`Options::focused`].
@@ -676,6 +678,7 @@ impl Default for Options {
             always_on_top: false,
             decorations: true,
             transparent: false,
+            frame_margin: Edges::default(),
             click_through: false,
             focused: true,
             visible: true,
@@ -960,6 +963,35 @@ impl Options {
     #[must_use]
     pub fn transparent(mut self, transparent: bool) -> Options {
         self.transparent = transparent;
+        self
+    }
+
+    /// Reserves `margin` logical pixels inside the window for a custom frame, such as a drop
+    /// shadow, rounded outline or decoration that overhangs the content.
+    ///
+    /// The layout and drawing still cover the whole window; draw the content inside
+    /// [`Ui::window_margin`](crate::Ui::window_margin) and the overhanging frame in the margin.
+    /// Without system decorations, a press along the content's edge resizes the window while
+    /// the margin outside it takes no hover or press, as the area beyond the window. The margin
+    /// is transparent on a [transparent](Self::transparent) window, whose fully transparent
+    /// pixels let the pointer through on Windows. `window_margin` is zero while maximized or in
+    /// full screen, so the content can fill the screen there.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Edges, Options};
+    ///
+    /// let options = Options::new("Shadowed")
+    ///     .size(900, 640)
+    ///     .decorations(false)
+    ///     .transparent(true)
+    ///     .frame_margin(Edges::all(24));
+    /// assert_eq!(options.frame_margin, Edges::all(24));
+    /// ```
+    #[must_use]
+    pub fn frame_margin(mut self, margin: Edges) -> Options {
+        self.frame_margin = margin;
         self
     }
 
