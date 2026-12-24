@@ -450,6 +450,8 @@ pub struct Table<'u, 'a> {
     row_height: f32,
     /// Whether the header row is shown.
     header: bool,
+    /// The gap between columns, in logical pixels.
+    column_gap: f32,
     /// The color of every second row, if any.
     stripe: Option<Color>,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
@@ -557,6 +559,7 @@ impl<'a> Ui<'a> {
             rows,
             row_height,
             header: true,
+            column_gap: COLUMN_GAP,
             stripe: None,
             height: None,
             selected: None,
@@ -611,6 +614,27 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn header(mut self, show: bool) -> Self {
         self.header = show;
+        self
+    }
+
+    /// Sets the gap between columns, in logical pixels. The default is 12.
+    ///
+    /// The table keeps its 12-pixel inset before the first and after the last column.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("A").w(80), TableColumn::new("B").w(80)];
+    /// ui.table(&columns, 2).column_gap(0.0).show(|row, i| {
+    ///     row.text(format_args!("{i}a"));
+    ///     row.text(format_args!("{i}b"));
+    /// });
+    /// # });
+    /// ```
+    pub fn column_gap(mut self, gap: f32) -> Self {
+        self.column_gap = gap.max(0.0);
         self
     }
 
@@ -934,6 +958,7 @@ impl<'u, 'a> Table<'u, 'a> {
             rows,
             row_height,
             header: show_header,
+            column_gap,
             stripe,
             height,
             selected: bound,
@@ -1060,7 +1085,7 @@ impl<'u, 'a> Table<'u, 'a> {
             .dimmed(&theme, disabled);
         let node = ui.open(frame, Content::Box);
         ui.ctx.widgets.push((table, node));
-        let row_style = Style::row().w_fill().px(COLUMN_GAP).gap(COLUMN_GAP);
+        let row_style = Style::row().w_fill().px(COLUMN_PADDING).gap(column_gap);
         let (mut clicked, mut secondary, mut hovered) = (None, None, None);
         let mut sorted = None;
         // Taken out here and put back at the end to avoid allocating.
@@ -1102,7 +1127,7 @@ impl<'u, 'a> Table<'u, 'a> {
             }
             if show_header {
                 let current = sort.as_deref().copied();
-                let content = content_width(columns, &widths);
+                let content = content_width(columns, &widths, column_gap);
                 // The header scrolls across with the rows. A column, so that clipping it does not
                 // keep its content from sizing a table.
                 let offset = ui.scroll_state(across, ui.has_corner(table)).offset;
@@ -1116,7 +1141,14 @@ impl<'u, 'a> Table<'u, 'a> {
                 ui.pan(band);
                 ui.ctx.followers.push((table, band));
                 let header_style = row_style.h(row_height).min_w(content);
-                sorted = ui.table_header(table, columns, current, &mut widths, header_style);
+                sorted = ui.table_header(
+                    table,
+                    columns,
+                    current,
+                    &mut widths,
+                    header_style,
+                    column_gap,
+                );
                 ui.ctx.tree.close();
                 ui.separator();
             }
@@ -1129,7 +1161,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 height: RowHeight::Fixed(row_height),
                 key: None,
                 stick_to_end: false,
-                sideways: Some((table, content_width(columns, &widths))),
+                sideways: Some((table, content_width(columns, &widths, column_gap))),
             };
             ui.virtual_list(shown, list, setup, false, |ui, index| {
                 let id = ui.next_id(Kind::Row);
@@ -1396,8 +1428,10 @@ fn select_cell_rect(
     !same
 }
 
-/// Between columns, and before the first and after the last.
+/// Between columns by default.
 const COLUMN_GAP: f32 = 12.0;
+/// Before the first column and after the last.
+const COLUMN_PADDING: f32 = 12.0;
 const RESIZE_HANDLE: f32 = 7.0;
 /// The narrowest a column is dragged, and one that fills gets.
 const MIN_COLUMN: f32 = 40.0;
@@ -1406,14 +1440,17 @@ const ACROSS_STEP: f32 = 40.0;
 
 /// The least width the columns are laid out in: a column of a set width has that, any other the
 /// minimum, with the space around them.
-fn content_width(columns: &[TableColumn<'_>], widths: &[f32]) -> f32 {
+fn content_width(columns: &[TableColumn<'_>], widths: &[f32], gap: f32) -> f32 {
+    if columns.is_empty() {
+        return COLUMN_PADDING;
+    }
     let each = columns.iter().enumerate().map(|(i, column)| {
         match column.cell(widths.get(i).copied().unwrap_or(-1.0)).width {
             Sizing::Fixed(width) => width,
             _ => MIN_COLUMN,
         }
     });
-    each.sum::<f32>() + COLUMN_GAP * (columns.len() + 1) as f32
+    each.sum::<f32>() + gap * (columns.len() - 1) as f32 + COLUMN_PADDING * 2.0
 }
 
 impl Ui<'_> {
@@ -1427,6 +1464,7 @@ impl Ui<'_> {
         sort: Option<Option<Sort>>,
         widths: &mut [f32],
         style: Style,
+        gap: f32,
     ) -> Option<usize> {
         let muted = self.ctx.theme.muted_foreground;
         let mut sorted = None;
@@ -1457,7 +1495,7 @@ impl Ui<'_> {
             if column.resizable {
                 let edge = self.ctx.local_rect_of(outer);
                 let handle = table.with(("resize", i));
-                if let Some(width) = self.resize_handle(handle, column.title, edge, room) {
+                if let Some(width) = self.resize_handle(handle, column.title, edge, room, gap) {
                     widths[i] = width;
                 }
                 self.ctx.tree.close();
@@ -1476,6 +1514,7 @@ impl Ui<'_> {
         title: &str,
         edge: Option<Rect>,
         room: Option<f32>,
+        gap: f32,
     ) -> Option<f32> {
         let t = self.ctx.theme;
         let response = self.respond(id);
@@ -1484,7 +1523,7 @@ impl Ui<'_> {
         let active = response.hovered || response.pressed || ring > 0.0;
         let glow = self.ctx.animate(id, 0, if active { 1.0 } else { 0.0 });
         // In the middle of the gap after the column, so that it takes nothing from the title.
-        let past = ((COLUMN_GAP + RESIZE_HANDLE) / 2.0).ceil();
+        let past = ((gap + RESIZE_HANDLE) / 2.0).ceil();
         let bar = Style::row().w(RESIZE_HANDLE).px(3).py(4);
         let bar = bar.absolute().top(0).bottom(0).right(-past);
         let node = self.open(bar, Content::Box);
