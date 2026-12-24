@@ -1195,17 +1195,28 @@ impl View {
         let input = &mut self.ctx.input;
         let (hover, was_over) = (drops.hover, input.file_hover || input.text_hover);
         input.file_hover = hover.is_some_and(|h| h.kinds.files);
+        input.file_hover_at = hover.filter(|h| h.kinds.files).map(|h| h.at);
         input.text_hover = hover.is_some_and(|h| h.kinds.text);
-        match hover.map(|h| h.at).or(drops.at) {
+        let last_at = drops.events.last().map(|event| event.at);
+        match hover.map(|h| h.at).or(last_at) {
             Some(at) => input.pointer = Some(at),
             // What was over the window has left, and the pointer with it.
             None if was_over => input.pointer = None,
             None => {}
         }
-        if !drops.files.is_empty() || drops.text.is_some() {
-            input.dropped.extend(drops.files);
-            input.dropped_text = drops.text;
-            self.touched = true;
+        for event in drops.events {
+            if !event.files.is_empty() {
+                input.dropped.extend(event.files.iter().cloned());
+                input.file_drops.push(crate::input::FileDrop {
+                    paths: event.files,
+                    at: Some(event.at),
+                });
+                self.touched = true;
+            }
+            if let Some(text) = event.text {
+                input.dropped_text = Some(text);
+                self.touched = true;
+            }
         }
     }
 
@@ -1496,15 +1507,22 @@ impl View {
             }
             WindowEvent::HoveredFile(_) => {
                 self.ctx.input.file_hover = true;
+                self.ctx.input.file_hover_at = None;
                 self.redraw();
             }
             WindowEvent::HoveredFileCancelled => {
                 self.ctx.input.file_hover = false;
+                self.ctx.input.file_hover_at = None;
                 self.redraw();
             }
             WindowEvent::DroppedFile(path) => {
                 self.ctx.input.file_hover = false;
-                self.ctx.input.dropped.push(path);
+                self.ctx.input.file_hover_at = None;
+                self.ctx.input.dropped.push(path.clone());
+                self.ctx.input.file_drops.push(crate::input::FileDrop {
+                    paths: vec![path],
+                    at: None,
+                });
                 self.touched = true;
                 self.redraw();
             }

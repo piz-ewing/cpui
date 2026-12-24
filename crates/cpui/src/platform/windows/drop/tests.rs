@@ -104,8 +104,9 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     assert_eq!(effect, DROPEFFECT_COPY);
     let drops = shared.state.take().unwrap();
     assert_eq!(drops.hover, None);
-    assert_eq!(drops.text.as_deref(), Some("a link\nsecond line"));
-    assert_eq!(drops.at, Some((10.0, 10.0)));
+    let event = &drops.events[0];
+    assert_eq!(event.text.as_deref(), Some("a link\nsecond line"));
+    assert_eq!(event.at, (10.0, 10.0));
 
     // Files come as paths.
     put_files(&["C:\\Temp\\a.txt", "C:\\Temp\\b.txt"]);
@@ -120,7 +121,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     );
     // SAFETY: as above.
     unsafe { target.Drop(&files, keys, at, &mut effect) }.unwrap();
-    let paths = shared.state.take().unwrap().files;
+    let paths = shared.state.take().unwrap().events[0].files.clone();
     assert_eq!(
         paths,
         [

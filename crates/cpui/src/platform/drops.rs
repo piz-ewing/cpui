@@ -30,17 +30,24 @@ pub(crate) struct Hover {
     pub(crate) at: (f32, f32),
 }
 
+/// One drop, with what it carried and where it landed.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DropEvent {
+    /// Files dropped.
+    pub(crate) files: Vec<PathBuf>,
+    /// Text dropped.
+    pub(crate) text: Option<String>,
+    /// Where the pointer was as it dropped, in logical pixels.
+    pub(crate) at: (f32, f32),
+}
+
 /// What changed since the window last read.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Drops {
     /// What is dragged over the window; `None` when nothing is, or what was has left or dropped.
     pub(crate) hover: Option<Hover>,
-    /// Files dropped.
-    pub(crate) files: Vec<PathBuf>,
-    /// Text dropped.
-    pub(crate) text: Option<String>,
-    /// Where the pointer was as something dropped.
-    pub(crate) at: Option<(f32, f32)>,
+    /// Drops since the last read, in order.
+    pub(crate) events: Vec<DropEvent>,
 }
 
 /// The state of one window's drop target, shared by the system's calls and the window.
@@ -67,9 +74,7 @@ impl DropState {
     pub(crate) fn dropped(&self, files: Vec<PathBuf>, text: Option<String>, at: (f32, f32)) {
         let mut drops = self.drops.borrow_mut();
         drops.hover = None;
-        drops.files.extend(files);
-        drops.text = text.or(drops.text.take());
-        drops.at = Some(at);
+        drops.events.push(DropEvent { files, text, at });
         self.changed.set(true);
     }
 
@@ -81,9 +86,7 @@ impl DropState {
         let mut drops = self.drops.borrow_mut();
         Some(Drops {
             hover: drops.hover,
-            files: std::mem::take(&mut drops.files),
-            text: drops.text.take(),
-            at: drops.at.take(),
+            events: std::mem::take(&mut drops.events),
         })
     }
 }

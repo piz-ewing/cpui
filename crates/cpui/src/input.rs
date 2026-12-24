@@ -723,6 +723,30 @@ impl Input {
     }
 }
 
+/// Files dropped onto the window from another program, with where they were dropped.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::Input;
+///
+/// # cpui::doctest::show(move |ui| {
+/// for drop in ui.input().file_drops.clone() {
+///     for path in &drop.paths {
+///         ui.text(path.display());
+///     }
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FileDrop {
+    /// Paths dropped in one drop.
+    pub paths: Vec<std::path::PathBuf>,
+    /// Where it dropped, in window logical pixels, when the platform reports it.
+    pub at: Option<(f32, f32)>,
+}
+
 /// The input of one frame. Cleared at the end of the frame.
 ///
 /// # Examples
@@ -805,8 +829,13 @@ pub struct Input {
     pub preedit_cursor: Option<(usize, usize)>,
     /// Files dropped onto the window.
     pub dropped: Vec<std::path::PathBuf>,
+    /// File drops this frame, each with its own paths and drop point.
+    pub file_drops: Vec<FileDrop>,
     /// Files are being dragged over the window.
     pub file_hover: bool,
+    /// Where files are being dragged over the window, in logical pixels; `None` when not hovering
+    /// or the platform reports no hover position.
+    pub file_hover_at: Option<(f32, f32)>,
     /// Text, such as a selection or a link, dropped onto the window from another program.
     pub dropped_text: Option<String>,
     /// Text is being dragged over the window.
@@ -1045,6 +1074,7 @@ impl Input {
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();
+        self.file_drops.clear();
         self.dropped_text = None;
         (self.file_dialog, self.file_dialog_unavailable) = (None, None);
         self.drag_ended = None;
