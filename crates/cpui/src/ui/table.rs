@@ -1,4 +1,4 @@
-//! Tables with a fixed header and a virtualized body, declared cell by cell.
+//! Tables with an optional header and a virtualized body, declared cell by cell.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use cpui_render::Rect;
 use super::list::{RowHeight, Rows};
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Element, IconName, KINDS, Kind, Response, Text, Ui};
-use crate::context::{across, scroll_px};
+use crate::context::{TableCell, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet};
@@ -463,6 +463,69 @@ pub struct Table<'u, 'a> {
 const MAX_HEIGHT: f32 = 240.0;
 
 impl<'a> Ui<'a> {
+    /// Returns the visible cell of `table` under `point`, as of the last layout.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Size")];
+    /// let table = ui.table(&columns, 2).show(|row, i| {
+    ///     row.text(format_args!("Row {i}"));
+    ///     row.text("1 KB");
+    /// });
+    /// if let Some((row, column)) = ui.pointer().and_then(|at| ui.table_cell_at(&table, at)) {
+    ///     ui.text(format_args!("Cell {row}, {column}"));
+    /// }
+    /// # });
+    /// ```
+    pub fn table_cell_at(
+        &self,
+        table: &TableResponse,
+        point: (f32, f32),
+    ) -> Option<(usize, usize)> {
+        let (cells, _) = self.ctx.table_cells.get(&table.response.id())?;
+        cells
+            .iter()
+            .find(|cell| {
+                self.ctx.full_rect_of(cell.node).is_some_and(|node| {
+                    let rect = Rect::new(node.x, cell.row_rect.y, node.w, cell.row_rect.h);
+                    rect.contains(point.0, point.1)
+                })
+            })
+            .map(|cell| (cell.row, cell.column))
+    }
+
+    /// Returns the rectangle of a visible cell of `table`, as of the last layout.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Size")];
+    /// let table = ui.table(&columns, 2).show(|row, i| {
+    ///     row.text(format_args!("Row {i}"));
+    ///     row.text("1 KB");
+    /// });
+    /// if let Some(rect) = ui.table_cell_rect(&table, 0, 1) {
+    ///     ui.text(format_args!("{:.0}×{:.0}", rect.w, rect.h));
+    /// }
+    /// # });
+    /// ```
+    pub fn table_cell_rect(
+        &self,
+        table: &TableResponse,
+        row: usize,
+        column: usize,
+    ) -> Option<Rect> {
+        let (cells, _) = self.ctx.table_cells.get(&table.response.id())?;
+        let cell = cells.iter().find(|cell| cell.row == row && cell.column == column)?;
+        let node = self.ctx.full_rect_of(cell.node)?;
+        Some(Rect::new(node.x, cell.row_rect.y, node.w, cell.row_rect.h))
+    }
+
     /// A table with the columns `columns` and `rows` rows.
     ///
     /// It fills the width it is given. Columns wider than that scroll across, the header with the
@@ -914,9 +977,8 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         let bar = across_bar.make_room(Style::default(), false, wide).padding.bottom;
         let header_rows = usize::from(show_header);
-        let fitted = (rows + header_rows) as f32 * row_height
-            + if show_header { 3.0 } else { 2.0 }
-            + bar;
+        let fitted =
+            (rows + header_rows) as f32 * row_height + if show_header { 3.0 } else { 2.0 } + bar;
         let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
         let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
@@ -941,6 +1003,9 @@ impl<'u, 'a> Table<'u, 'a> {
         if widths.len() != columns.len() && columns.iter().any(|c| c.resizable) {
             widths.resize(columns.len(), -1.0);
         }
+        let mut recorded_cells =
+            ui.ctx.table_cells.remove(&table).map_or_else(Vec::new, |(cells, _)| cells);
+        recorded_cells.clear();
         ui.nested(table, |ui| {
             if let Some(row) = reveal.filter(|&row| row < rows)
                 && let Some(state) = ui.ctx.scroll.get_mut(&table)
@@ -1025,9 +1090,11 @@ impl<'u, 'a> Table<'u, 'a> {
                         ui,
                         columns,
                         widths: &widths,
+                        row: index,
                         column: 0,
                         open: None,
                         hit,
+                        recorded: &mut recorded_cells,
                     };
                     row(&mut cells, index);
                     cells.finish();
@@ -1038,6 +1105,7 @@ impl<'u, 'a> Table<'u, 'a> {
             });
         });
         ui.ctx.tree.close();
+        ui.ctx.table_cells.insert(table, (recorded_cells, ui.ctx.frames));
         match column_widths {
             Some(bound) => *bound = widths,
             None => ui.local_mut((table, "widths"), Vec::<f32>::new, |kept| *kept = widths),
@@ -1380,9 +1448,11 @@ pub struct TableRow<'r, 'a> {
     columns: &'r [TableColumn<'r>],
     /// Negative means never dragged. May be empty without resizable columns.
     widths: &'r [f32],
+    row: usize,
     column: usize,
     open: Option<(Id, [u32; KINDS])>,
     hit: Response,
+    recorded: &'r mut Vec<TableCell>,
 }
 
 impl<'a> TableRow<'_, 'a> {
@@ -1485,10 +1555,18 @@ impl<'a> TableRow<'_, 'a> {
             return;
         };
         let width = self.widths.get(self.column).copied().unwrap_or(-1.0);
+        let column_index = self.column;
         self.column += 1;
         let ui = &mut *self.ui;
         let id = ui.next_id(Kind::Container);
-        ui.open(column.cell(width), Content::Box);
+        let node = ui.open(column.cell(width), Content::Box);
+        ui.widget(id, node, true);
+        self.recorded.push(TableCell {
+            row: self.row,
+            column: column_index,
+            node: id,
+            row_rect: self.hit.rect(),
+        });
         self.open = Some((ui.parent, ui.counts));
         (ui.parent, ui.counts) = (id, [0; KINDS]);
     }

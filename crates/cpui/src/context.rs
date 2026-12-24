@@ -176,6 +176,14 @@ pub(crate) struct DialogFocus {
     pub(crate) keyboard: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TableCell {
+    pub(crate) row: usize,
+    pub(crate) column: usize,
+    pub(crate) node: Id,
+    pub(crate) row_rect: Rect,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -476,6 +484,8 @@ pub struct Context {
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
     pub(crate) menus: IdMap<Id, ((f32, f32), u64)>,
+    /// Visible table cells, and the frame last seen.
+    pub(crate) table_cells: IdMap<Id, (Vec<TableCell>, u64)>,
     /// Dialogs that are open, by application key.
     pub(crate) dialogs: IdMap<Id, DialogState>,
     pub(crate) entry_focus: Option<DialogFocus>,
@@ -911,6 +921,7 @@ impl Context {
             inside: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
+            table_cells: IdMap::default(),
             pending_drag: None,
             drag: None,
             menus: IdMap::default(),
@@ -1763,6 +1774,7 @@ impl Context {
         self.forms.retain(|_, &mut (_, seen)| seen == frame);
         // `Drop` does the cleanup.
         self.locals.retain(|_, (_, seen)| *seen == frame);
+        self.table_cells.retain(|_, (_, seen)| *seen == frame);
 
         // Rebuild if a container's available width differs from the one used.
         let window = self.tree.nodes.first().map_or(0.0, |root| root.rect.w);
