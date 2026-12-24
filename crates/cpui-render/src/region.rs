@@ -1,12 +1,14 @@
-//! The damaged region: up to three rectangles in physical pixels, without allocating.
+//! The damaged region: a small fixed set of rectangles in physical pixels, without allocating.
 //!
 //! Overlapping rectangles merge, and extra ones join where area grows least. Nothing is lost, but
-//! the region may exceed the true union.
+//! the region may exceed the true union. A larger set keeps scattered changes (such as widgets
+//! moving independently in a partial redraw) small instead of collapsing into one large rect.
 
 use crate::draw::canvas::IRect;
 
-/// Most rectangles a region holds.
-pub(crate) const MAX: usize = 3;
+/// Most rectangles a region holds. Small enough to stay on the stack, large enough that scattered
+/// partial-redraw rectangles do not merge into a large bounding area.
+pub(crate) const MAX: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Region {

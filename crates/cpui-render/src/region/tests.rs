@@ -7,24 +7,24 @@ fn r(x: i32, y: i32, w: i32, h: i32) -> IRect {
 }
 
 #[test]
-fn keeps_up_to_three_separate_rects() {
+fn keeps_up_to_capacity_separate_rects() {
     let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(100, 0, 10, 10));
-    region.add(r(0, 100, 10, 10));
-    assert_eq!(region.iter().count(), 3);
+    for i in 0..MAX as i32 {
+        region.add(r(i * 100, 0, 10, 10));
+    }
+    assert_eq!(region.iter().count(), MAX);
 }
 
 #[test]
-fn fourth_rect_merges_where_area_grows_least() {
+fn rect_over_capacity_merges_where_area_grows_least() {
     let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(500, 0, 10, 10));
-    region.add(r(0, 500, 10, 10));
+    for i in 0..MAX as i32 {
+        region.add(r(i * 100, 0, 10, 10));
+    }
     region.add(r(12, 0, 10, 10));
     let rects: Vec<_> = region.iter().copied().collect();
     assert!(rects.contains(&r(0, 0, 22, 10)), "{rects:?}");
-    assert_eq!(rects.len(), 3);
+    assert_eq!(rects.len(), MAX);
 }
 
 #[test]
