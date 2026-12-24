@@ -450,6 +450,8 @@ pub struct Table<'u, 'a> {
     row_height: f32,
     /// Whether the header row is shown.
     header: bool,
+    /// The color of every second row, if any.
+    stripe: Option<Color>,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
@@ -555,6 +557,7 @@ impl<'a> Ui<'a> {
             rows,
             row_height,
             header: true,
+            stripe: None,
             height: None,
             selected: None,
             selection: None,
@@ -608,6 +611,25 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn header(mut self, show: bool) -> Self {
         self.header = show;
+        self
+    }
+
+    /// Paints every second row with `color` behind its cells.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// let stripe = ui.theme().muted.alpha(0.35);
+    /// ui.table(&columns, 3).stripe(stripe).show(|row, i| {
+    ///     row.text(format_args!("Row {i}"));
+    /// });
+    /// # });
+    /// ```
+    pub fn stripe(mut self, color: Color) -> Self {
+        self.stripe = Some(color);
         self
     }
 
@@ -912,6 +934,7 @@ impl<'u, 'a> Table<'u, 'a> {
             rows,
             row_height,
             header: show_header,
+            stripe,
             height,
             selected: bound,
             mut selection,
@@ -1151,8 +1174,14 @@ impl<'u, 'a> Table<'u, 'a> {
                 };
                 let background = if on {
                     theme.accent.alpha(0.14)
-                } else {
+                } else if hover > 0.0 {
                     theme.muted.alpha(hover)
+                } else if index % 2 == 1
+                    && let Some(color) = stripe
+                {
+                    color
+                } else {
+                    theme.muted.alpha(0.0)
                 };
                 let node = ui.open(row_style.h_fill().bg(background), Content::Box);
                 ui.ctx.widgets.push((id, node));
