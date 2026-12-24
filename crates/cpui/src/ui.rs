@@ -915,6 +915,29 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Takes the text that a keyboard paste shortcut brought in this frame and removes it from
+    /// [`Input::text`](crate::Input::text), for an editor that handles paste itself. The paste
+    /// shortcut stays in `input.shortcuts`, so [`shortcut_pressed`](Self::shortcut_pressed) can
+    /// still route it to a custom action.
+    ///
+    /// Returns `None` when no paste shortcut was pressed, when the paste was already taken, or
+    /// when the focused widget took the input first. The string is empty when the clipboard held
+    /// no text, such as an image.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut bytes = Vec::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if let Some(pasted) = ui.take_pasted_text() {
+    ///     bytes.extend_from_slice(pasted.as_bytes());
+    /// }
+    /// # });
+    /// ```
+    pub fn take_pasted_text(&mut self) -> Option<String> {
+        self.ctx.input.take_pasted_text()
+    }
+
     /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
     /// `None` if it holds none. An image [copied](Self::copy_image) earlier in this frame is
     /// returned, and text copied then leaves none.

@@ -490,6 +490,49 @@ fn pastes_are_reported_with_or_without_text() {
     assert_eq!(harness.app.pasted, 2);
 }
 
+#[derive(Default)]
+struct PasteTaker {
+    first: Option<String>,
+    second: Option<String>,
+    left: String,
+    shortcut: bool,
+}
+
+impl App for PasteTaker {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.shortcut |= ui.shortcut_pressed(Shortcut::command('v'));
+        if let Some(text) = ui.take_pasted_text() {
+            self.first = Some(text);
+        }
+        if let Some(text) = ui.take_pasted_text() {
+            self.second = Some(text);
+        }
+        self.left.push_str(&ui.input().text);
+    }
+}
+
+#[test]
+fn a_custom_editor_takes_pasted_text_once_and_keeps_the_shortcut() {
+    let mut harness = sized(PasteTaker::default(), 600.0, 400.0);
+    harness.ctx.input.push_shortcut(Shortcut::command('v'));
+    harness.ctx.input.text.push_str("粘贴");
+    harness.frame();
+    assert_eq!(harness.app.first.as_deref(), Some("粘贴"));
+    assert_eq!(harness.app.second, None);
+    assert!(harness.app.left.is_empty());
+    assert!(harness.app.shortcut);
+    harness.ctx.input.push_shortcut(Shortcut::command('v'));
+    harness.app = PasteTaker::default();
+    harness.frame();
+    // A paste with no clipboard text still reports the shortcut and takes nothing.
+    assert_eq!(harness.app.first.as_deref(), Some(""));
+    assert!(harness.app.left.is_empty());
+    harness.app = PasteTaker::default();
+    harness.frame();
+    assert_eq!(harness.app.first, None);
+    assert!(harness.app.left.is_empty());
+}
+
 /// Focus, selection and copy work; nothing changes the text.
 #[test]
 fn read_only_inputs_can_be_copied_but_not_changed() {

@@ -860,6 +860,12 @@ pub struct Input {
     held_keys: Vec<(Key, usize)>,
     /// The current keyboard input held while a programmatic focus request is validated.
     held_focus: HeldFocusInput,
+    /// Text that arrived with a paste shortcut, to take with `Ui::take_pasted_text`.
+    pasted_chunks: Vec<String>,
+    /// Whether a paste shortcut arrived through the platform this frame.
+    pasted_seen: bool,
+    /// Whether `take_pasted_text` already took this frame's paste.
+    pasted_taken: bool,
 }
 
 #[derive(Debug, Default)]
@@ -1012,6 +1018,36 @@ impl Input {
         self.held_focus.phase.for_widget(&mut self.keys, &mut self.held_focus.keys)
     }
 
+    /// Records what a platform paste shortcut brought into `text`, so a custom editor can take it.
+    pub(crate) fn note_pasted(&mut self, text: Option<&str>) {
+        self.pasted_seen = true;
+        if let Some(text) = text
+            && !text.is_empty()
+        {
+            self.pasted_chunks.push(text.to_owned());
+        }
+    }
+
+    /// Takes this frame's pasted text out of `text`, keeping the shortcut and any typed text.
+    pub(crate) fn take_pasted_text(&mut self) -> Option<String> {
+        if self.pasted_taken || !self.shortcuts.iter().any(|shortcut| shortcut.pastes()) {
+            return None;
+        }
+        self.pasted_taken = true;
+        // Direct callers that put text in by hand without `note_pasted` still take it.
+        if !self.pasted_seen {
+            return Some(std::mem::take(&mut self.text));
+        }
+        let mut taken = String::new();
+        for chunk in self.pasted_chunks.drain(..) {
+            if let Some(at) = self.text.find(&chunk) {
+                self.text.replace_range(at..at + chunk.len(), "");
+            }
+            taken.push_str(&chunk);
+        }
+        Some(taken)
+    }
+
     pub(crate) fn widget_text(&self) -> &str {
         self.held_focus.phase.for_widget(&self.text, &self.held_focus.text)
     }
@@ -1078,6 +1114,9 @@ impl Input {
         self.dropped_text = None;
         (self.file_dialog, self.file_dialog_unavailable) = (None, None);
         self.drag_ended = None;
+        self.pasted_chunks.clear();
+        self.pasted_seen = false;
+        self.pasted_taken = false;
         self.shortcuts.clear();
         self.text.clear();
     }

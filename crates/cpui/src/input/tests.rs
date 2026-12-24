@@ -83,3 +83,27 @@ fn insert_and_delete_copy_paste_and_cut_outside_apple_platforms() {
     };
     assert_eq!((copy.editing(), paste.pastes(), cut.editing()), expected);
 }
+
+#[test]
+fn taking_pasted_text_keeps_typed_text_and_the_shortcut() {
+    let mut input = Input::default();
+    let paste = Shortcut::command('v');
+    input.push_shortcut(paste);
+    input.text.push_str("ab");
+    input.note_pasted(Some("粘贴"));
+    input.text.push_str("cd");
+    assert_eq!(input.take_pasted_text().as_deref(), Some("粘贴"));
+    assert_eq!(input.text, "abcd");
+    assert!(input.shortcuts.contains(&paste));
+    assert_eq!(input.take_pasted_text(), None);
+}
+
+#[test]
+fn a_paste_without_text_keeps_typed_text() {
+    let mut input = Input::default();
+    input.push_shortcut(Shortcut::command('v'));
+    input.note_pasted(None);
+    input.text.push_str("xy");
+    assert_eq!(input.take_pasted_text().as_deref(), Some(""));
+    assert_eq!(input.text, "xy");
+}

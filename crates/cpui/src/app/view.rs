@@ -1557,9 +1557,11 @@ impl View {
             };
             input.push_shortcut(shortcut);
             if shortcut.pastes() {
-                if let Some(text) = platform::clipboard_text() {
-                    input.text.push_str(&text);
+                let text = platform::clipboard_text();
+                if let Some(text) = &text {
+                    input.text.push_str(text);
                 }
+                input.note_pasted(text.as_deref());
                 return;
             }
             if shortcut.editing().is_some() {
