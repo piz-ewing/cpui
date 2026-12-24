@@ -63,6 +63,25 @@ struct Moved {
     by_px: (i32, i32),
 }
 
+/// Whether a blurred node at `index` must be redrawn: some node painted beneath it (a lower
+/// index) overlaps its ink, and the whole node is not already covered by the damaged rects.
+fn blur_node_needs_redraw(
+    index: usize,
+    ink: Rect,
+    changed_nodes: &[(usize, Rect)],
+    damage_rects: &[Rect],
+) -> bool {
+    if !visible(ink) || damage_rects.iter().any(|&rect| contains(rect, ink)) {
+        return false;
+    }
+    changed_nodes.iter().any(|&(changed, rect)| {
+        changed < index
+            && rect.w > 0.0
+            && rect.h > 0.0
+            && visible(rect.intersect(ink))
+    })
+}
+
 impl Context {
     /// Declares areas needing no background fill: large opaque canvases and base rects.
     pub(super) fn declare_hints(&mut self, renderer: &mut Renderer) {
@@ -236,6 +255,7 @@ impl Context {
 
         let mut area = 0.0;
         self.damage_rects.clear();
+        let mut changed_nodes: Vec<(usize, Rect)> = Vec::new();
         let n = self.paints.len().max(self.painted.len());
         for i in 0..n {
             let (now, before) = (self.paints.get(i), self.painted.get(i));
@@ -250,25 +270,23 @@ impl Context {
                 let rect = entry.ink;
                 if rect.w > 0.0 && rect.h > 0.0 {
                     self.damage_rects.push(rect);
+                    changed_nodes.push((i, rect));
                     area += rect.w * rect.h;
                 }
             }
         }
-        // A blurred node paints from what is drawn beneath it. When any of that changes, redraw
-        // the node too, so its backdrop is blurred from the new pixels.
+        // A blurred node paints from what is drawn beneath it. When a node beneath it changes,
+        // redraw the blurred node too, so its backdrop is blurred from the new pixels. Nodes
+        // painted above it (higher indices) cannot change its backdrop.
         if blur && !self.damage_rects.is_empty() {
             for i in 0..self.paints.len() {
                 if self.tree.nodes[i].style.backdrop_blur <= 0.0 {
                     continue;
                 }
                 let ink = self.paints[i].ink;
-                if !visible(ink)
-                    || self.damage_rects.iter().any(|&rect| contains(rect, ink))
-                    || !self.damage_rects.iter().any(|&rect| visible(rect.intersect(ink)))
-                {
-                    continue;
+                if blur_node_needs_redraw(i, ink, &changed_nodes, &self.damage_rects) {
+                    self.damage_rects.push(ink);
                 }
-                self.damage_rects.push(ink);
             }
         }
         for &rect in &self.damage_rects {
@@ -821,5 +839,41 @@ fn hash_font(font: Font, h: &mut impl Hasher) {
     (font.kind, font.size.to_bits(), style).hash(h);
     if font.letter_spacing != 0.0 {
         font.letter_spacing.to_bits().hash(h);
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(x, y, w, h)
+    }
+
+    #[test]
+    fn blur_node_ignores_changes_drawn_above_it() {
+        let ink = rect(0.0, 0.0, 40.0, 20.0);
+        let changed = [(5usize, rect(10.0, 5.0, 4.0, 4.0))];
+        assert!(!blur_node_needs_redraw(3, ink, &changed, &[changed[0].1]));
+    }
+
+    #[test]
+    fn blur_node_redraws_for_changes_beneath_it() {
+        let ink = rect(0.0, 0.0, 40.0, 20.0);
+        let changed = [(1usize, rect(10.0, 5.0, 4.0, 4.0))];
+        assert!(blur_node_needs_redraw(3, ink, &changed, &[changed[0].1]));
+    }
+
+    #[test]
+    fn blur_node_skips_fully_covered_or_unrelated_damage() {
+        let ink = rect(0.0, 0.0, 40.0, 20.0);
+        let covered = [(1usize, rect(-1.0, -1.0, 50.0, 30.0))];
+        assert!(!blur_node_needs_redraw(3, ink, &covered, &[covered[0].1]));
+        let outside = [(1usize, rect(50.0, 50.0, 4.0, 4.0))];
+        assert!(!blur_node_needs_redraw(3, ink, &outside, &[outside[0].1]));
+        // Its own change does not affect its backdrop.
+        let own = [(3usize, rect(10.0, 5.0, 4.0, 4.0))];
+        assert!(!blur_node_needs_redraw(3, ink, &own, &[own[0].1]));
     }
 }
