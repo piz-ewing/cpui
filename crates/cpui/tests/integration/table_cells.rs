@@ -3,7 +3,7 @@
 use crate::common::window;
 
 use cpui::accesskit::Role;
-use cpui::{App, Rect, TableColumn, Ui};
+use cpui::{App, Color, Rect, TableColumn, Ui};
 use cpui_test::Harness;
 
 struct Page {
@@ -113,5 +113,74 @@ fn columns_can_touch_when_the_gap_is_zero() {
     assert!(
         (second.x - (first.x + first.w)).abs() < 0.5,
         "zero gap leaves no space between cells"
+    );
+}
+
+struct Styled;
+
+impl App for Styled {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let columns = [
+            TableColumn::new("Name").w(100).sortable(),
+            TableColumn::new("Value").w(100),
+            TableColumn::new("Extra").w(80),
+        ];
+        let mut selected = Some(1);
+        ui.table(&columns, 3)
+            .row_height(20)
+            .header_bg(Color::hex(0x7a0010))
+            .header_text_color(Color::hex(0xffe0a0))
+            .header_divider(Color::hex(0x00ff00))
+            .selected(&mut selected)
+            .selected_bg(Color::hex(0x0000ff))
+            .selected_text_color(Color::hex(0xffff00))
+            .show(|row, i| {
+                row.text(format_args!("Name {i}"));
+                row.text(format_args!("Value {i}"));
+                row.text("Extra");
+            });
+    }
+}
+
+/// Pixels of `rect` close to `color`, allowing for text antialiasing.
+fn color_count(harness: &Harness<Styled>, rect: Rect, color: u32) -> usize {
+    let image = harness.snapshot();
+    let near = |p: u32, shift: u32| ((p >> shift) & 0xff).abs_diff((color >> shift) & 0xff) < 60;
+    let mut count = 0;
+    for y in rect.y.max(0.0) as u32..rect.bottom().min(image.height as f32) as u32 {
+        for x in rect.x.max(0.0) as u32..rect.right().min(image.width as f32) as u32 {
+            let p = image.pixels[(y * image.width + x) as usize];
+            count += usize::from(near(p, 16) && near(p, 8) && near(p, 0));
+        }
+    }
+    count
+}
+
+#[test]
+fn table_header_and_selected_row_take_their_colors() {
+    let harness = window(Styled);
+    let image = harness.snapshot();
+    let px = |x: usize, y: usize| image.pixels[y * image.width as usize + x] & 0x00ff_ffff;
+    assert_eq!(px(200, 10), 0x7a0010, "the header background");
+    let header = Rect::new(0.0, 0.0, 400.0, 21.0);
+    assert!(
+        color_count(&harness, header, 0xffe0a0) > 8,
+        "the header titles use the header text color"
+    );
+    let dividers = (0..260).filter(|&x| px(x, 10) == 0x00ff00).count();
+    assert!(
+        dividers >= 2,
+        "the lines between header cells use the divider color"
+    );
+    let underline = (18..25).any(|y| px(200, y) == 0x00ff00);
+    assert!(
+        underline,
+        "the line below the header uses the divider color"
+    );
+    assert_eq!(px(200, 52), 0x0000ff, "the selected row background");
+    let selected = Rect::new(0.0, 42.0, 100.0, 20.0);
+    assert!(
+        color_count(&harness, selected, 0xffff00) > 8,
+        "the selected row text uses its text color"
     );
 }

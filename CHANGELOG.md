@@ -8,6 +8,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `MenuItemElement::keep_open` lets menu items choose whether choosing them keeps the menu open, so `.checked(value).keep_open(false)` closes the menu like an ordinary command. (#646)
 - `MenuBar::bg`, `text_color`, `hover_bg` and `border` let a menu bar use its own colors instead of the theme's.
+- `Table::header_bg`, `header_text_color` and `header_divider` style a table's header, and `selected_bg` and `selected_text_color` style its selected row, instead of deriving both from the theme.
 
 ## [0.4.3] - 2026-12-21
 

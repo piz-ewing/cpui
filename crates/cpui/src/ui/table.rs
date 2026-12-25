@@ -450,10 +450,20 @@ pub struct Table<'u, 'a> {
     row_height: f32,
     /// Whether the header row is shown.
     header: bool,
+    /// The background of the header row, if not the theme's.
+    header_bg: Option<Color>,
+    /// The color of the column titles, if not the theme's.
+    header_text_color: Option<Color>,
+    /// The color of the lines between and below the header cells, if any.
+    header_divider: Option<Color>,
     /// The gap between columns, in logical pixels.
     column_gap: f32,
     /// The color of every second row, if any.
     stripe: Option<Color>,
+    /// The background of a selected row, if not the theme's.
+    selected_bg: Option<Color>,
+    /// The color of the text in a selected row, if not the theme's.
+    selected_text_color: Option<Color>,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
@@ -559,8 +569,13 @@ impl<'a> Ui<'a> {
             rows,
             row_height,
             header: true,
+            header_bg: None,
+            header_text_color: None,
+            header_divider: None,
             column_gap: COLUMN_GAP,
             stripe: None,
+            selected_bg: None,
+            selected_text_color: None,
             height: None,
             selected: None,
             selection: None,
@@ -617,6 +632,76 @@ impl<'u, 'a> Table<'u, 'a> {
         self
     }
 
+    /// Sets the background of the header row, by default the table's background.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # let rows = [("a", "b"), ("c", "d")];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Value")];
+    /// ui.table(&columns, rows.len())
+    ///     .header_bg(Color::hex(0x7a0010))
+    ///     .show(|row, i| {
+    ///         let (name, value) = rows[i];
+    ///         row.text(name);
+    ///         row.text(value);
+    ///     });
+    /// # });
+    /// ```
+    pub fn header_bg(mut self, color: Color) -> Self {
+        self.header_bg = Some(color);
+        self
+    }
+
+    /// Sets the color of the column titles and sort arrows, by default the theme's muted
+    /// foreground color.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # let rows = [("a", "b"), ("c", "d")];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Value")];
+    /// ui.table(&columns, rows.len())
+    ///     .header_text_color(Color::hex(0xffe0a0))
+    ///     .show(|row, i| {
+    ///         let (name, value) = rows[i];
+    ///         row.text(name);
+    ///         row.text(value);
+    ///     });
+    /// # });
+    /// ```
+    pub fn header_text_color(mut self, color: Color) -> Self {
+        self.header_text_color = Some(color);
+        self
+    }
+
+    /// Sets the color of the lines between header cells and below the header.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # let rows = [("a", "b"), ("c", "d")];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name"), TableColumn::new("Value")];
+    /// ui.table(&columns, rows.len())
+    ///     .header_divider(Color::hex(0xd4a94e))
+    ///     .show(|row, i| {
+    ///         let (name, value) = rows[i];
+    ///         row.text(name);
+    ///         row.text(value);
+    ///     });
+    /// # });
+    /// ```
+    pub fn header_divider(mut self, color: Color) -> Self {
+        self.header_divider = Some(color);
+        self
+    }
+
     /// Sets the gap between columns, in logical pixels. The default is 12.
     ///
     /// The table keeps its 12-pixel inset before the first and after the last column.
@@ -654,6 +739,53 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn stripe(mut self, color: Color) -> Self {
         self.stripe = Some(color);
+        self
+    }
+
+    /// Sets the background of the selected row, by default a faint tint of the accent color.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # let mut selected = Some(1);
+    /// # let names = ["Alpha", "Beta", "Gamma"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// ui.table(&columns, names.len())
+    ///     .selected(&mut selected)
+    ///     .selected_bg(Color::hex(0xb3102a))
+    ///     .show(|row, i| {
+    ///         row.text(names[i]);
+    ///     });
+    /// # });
+    /// ```
+    pub fn selected_bg(mut self, color: Color) -> Self {
+        self.selected_bg = Some(color);
+        self
+    }
+
+    /// Sets the color of the text in a selected row, by default the theme's foreground color.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Color, TableColumn};
+    /// # let mut selected = Some(1);
+    /// # let names = ["Alpha", "Beta", "Gamma"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// ui.table(&columns, names.len())
+    ///     .selected(&mut selected)
+    ///     .selected_bg(Color::hex(0xb3102a))
+    ///     .selected_text_color(Color::hex(0xfff8f2))
+    ///     .show(|row, i| {
+    ///         row.text(names[i]);
+    ///     });
+    /// # });
+    /// ```
+    pub fn selected_text_color(mut self, color: Color) -> Self {
+        self.selected_text_color = Some(color);
         self
     }
 
@@ -958,8 +1090,13 @@ impl<'u, 'a> Table<'u, 'a> {
             rows,
             row_height,
             header: show_header,
+            header_bg,
+            header_text_color,
+            header_divider,
             column_gap,
             stripe,
+            selected_bg,
+            selected_text_color,
             height,
             selected: bound,
             mut selection,
@@ -1147,10 +1284,17 @@ impl<'u, 'a> Table<'u, 'a> {
                     current,
                     &mut widths,
                     header_style,
+                    header_bg,
+                    header_text_color,
+                    header_divider,
                     column_gap,
                 );
                 ui.ctx.tree.close();
-                ui.separator();
+                if let Some(color) = header_divider {
+                    ui.container(Style::row().w_fill().h(1.0).bg(color));
+                } else {
+                    ui.separator();
+                }
             }
             if !disabled {
                 ui.focus_order(table, node);
@@ -1205,7 +1349,7 @@ impl<'u, 'a> Table<'u, 'a> {
                     None => highlighted == Some(index),
                 };
                 let background = if on {
-                    theme.accent.alpha(0.14)
+                    selected_bg.unwrap_or_else(|| theme.accent.alpha(0.14))
                 } else if hover > 0.0 {
                     theme.muted.alpha(hover)
                 } else if index % 2 == 1
@@ -1228,6 +1372,8 @@ impl<'u, 'a> Table<'u, 'a> {
                         hit,
                         recorded: &mut recorded_cells,
                         selected_cells: cell_selection.as_deref(),
+                        selected_row: on,
+                        selected_text_color,
                         saved_color: None,
                     };
                     row(&mut cells, index);
@@ -1457,6 +1603,7 @@ impl Ui<'_> {
     /// Declares the header row in `style`: a title or a sort button per column, and a handle
     /// after each resizable one, which writes the dragged width to `widths`. `sort` is the
     /// current sort of a sortable table. Returns the column whose sort button was pressed.
+    #[allow(clippy::too_many_arguments)]
     fn table_header(
         &mut self,
         table: Id,
@@ -1464,11 +1611,14 @@ impl Ui<'_> {
         sort: Option<Option<Sort>>,
         widths: &mut [f32],
         style: Style,
+        background: Option<Color>,
+        foreground: Option<Color>,
+        divider: Option<Color>,
         gap: f32,
     ) -> Option<usize> {
-        let muted = self.ctx.theme.muted_foreground;
         let mut sorted = None;
         let room = self.ctx.local_rect_of(table).map(|r| r.w);
+        let style = background.map_or(style, |color| style.bg(color));
         self.open(style, Content::Box);
         for (i, column) in columns.iter().enumerate() {
             let cell = column.cell(widths.get(i).copied().unwrap_or(-1.0));
@@ -1483,13 +1633,27 @@ impl Ui<'_> {
             };
             if let Some(current) = sort.filter(|_| column.sortable) {
                 let direction = current.filter(|s| s.column == i).map(|s| s.direction);
-                if self.sort_header(column, inner, direction) {
+                let line = (i + 1 < columns.len()).then_some(divider).flatten();
+                if self.sort_header(column, inner, direction, foreground, line) {
                     sorted = Some(i);
                 }
             } else {
+                let line = (i + 1 < columns.len()).then_some(divider).flatten();
+                let color = foreground.unwrap_or(self.ctx.theme.muted_foreground);
                 self.container(inner).children(|ui| {
                     let text = ui.widget_text(column.title).text_sm().font_bold();
-                    text.text_color(muted).truncate();
+                    text.text_color(color).truncate();
+                    if let Some(color) = line {
+                        ui.container(
+                            Style::row()
+                                .absolute()
+                                .right(0.0)
+                                .top(4.0)
+                                .bottom(4.0)
+                                .w(1.0)
+                                .bg(color),
+                        );
+                    }
                 });
             }
             if column.resizable {
@@ -1597,6 +1761,8 @@ impl Ui<'_> {
         column: &TableColumn<'_>,
         cell: Style,
         direction: Option<SortDirection>,
+        foreground: Option<Color>,
+        divider: Option<Color>,
     ) -> bool {
         let t = self.ctx.theme;
         let id = self.next_id(Kind::Button);
@@ -1608,16 +1774,14 @@ impl Ui<'_> {
         style = style.focus_ring(&t, ring);
         let node = self.open(style, Content::Box);
         self.interactive(id, node);
+        let active = foreground.unwrap_or(t.foreground);
+        let idle = foreground.unwrap_or(t.muted_foreground);
         let (icon, arrow) = match direction {
-            Some(SortDirection::Descending) => (IconName::ArrowDown, t.foreground),
-            Some(SortDirection::Ascending) => (IconName::ArrowUp, t.foreground),
-            None => (IconName::ArrowUp, t.muted_foreground.alpha(0.6 * hover)),
+            Some(SortDirection::Descending) => (IconName::ArrowDown, active),
+            Some(SortDirection::Ascending) => (IconName::ArrowUp, active),
+            None => (IconName::ArrowUp, idle.alpha(0.6 * hover)),
         };
-        let color = if direction.is_some() {
-            t.foreground
-        } else {
-            t.muted_foreground
-        };
+        let color = if direction.is_some() { active } else { idle };
         let size = t.font_size_sm;
         // End-aligned columns put the arrow first so the title stays aligned with the numbers.
         let arrow_first = matches!(column.align, Align::End);
@@ -1628,6 +1792,12 @@ impl Ui<'_> {
             ui.widget_text(column.title).text_sm().font_bold().text_color(color).truncate();
             if !arrow_first {
                 ui.icon_leaf(icon, size, arrow);
+            }
+            if let Some(color) = divider {
+                ui.container(
+                    Style::row().absolute().right(0.0).top(4.0).bottom(4.0).w(1.0).bg(color),
+                )
+                .children(|_| {});
             }
         });
         self.ctx.tree.close();
@@ -1669,6 +1839,8 @@ pub struct TableRow<'r, 'a> {
     hit: Response,
     recorded: &'r mut Vec<TableCell>,
     selected_cells: Option<&'r BTreeSet<(usize, usize)>>,
+    selected_row: bool,
+    selected_text_color: Option<Color>,
     saved_color: Option<Option<Color>>,
 }
 
@@ -1785,6 +1957,11 @@ impl<'a> TableRow<'_, 'a> {
             style = style.bg(theme.accent);
             self.saved_color = Some(ui.text_color);
             ui.text_color = Some(theme.accent_foreground);
+        } else if self.selected_row
+            && let Some(color) = self.selected_text_color
+        {
+            self.saved_color = Some(ui.text_color);
+            ui.text_color = Some(color);
         }
         let node = ui.open(style, Content::Box);
         ui.widget(id, node, true);
