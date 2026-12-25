@@ -1347,13 +1347,18 @@ impl<'u, 'a> Table<'u, 'a> {
             // scroll offsets, and the origin stays fixed while that row remains under the pointer.
             let hover_geometry = ui.ctx.scroll.get(&table).and_then(|state| {
                 let pointer = ui.ctx.input.pointer?;
-                Some(hover_slot_geometry(
-                    state.clip,
-                    state.offset,
-                    pointer,
-                    rows,
-                    row_height,
-                ))
+                let (mut row, origin) =
+                    hover_slot_geometry(state.clip, state.offset, pointer, rows, row_height);
+                // Pointer geometry alone cannot tell that an open menu or another overlay is on
+                // top of the table. Only hover when the table owns the pointer's topmost layer.
+                if disabled
+                    || ui.inert
+                    || ui.ctx.input.touch
+                    || ui.ctx.pointer_in_widget(table, pointer.0, pointer.1).is_none()
+                {
+                    row = None;
+                }
+                Some((row, origin))
             });
             let (hover_row, hover_origin) = ui.local_mut(
                 (table, "hover_slot_origin"),

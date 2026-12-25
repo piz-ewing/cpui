@@ -501,7 +501,15 @@ fn secondary_click_selects_the_row_and_opens_the_table_menu() {
     assert!(harness.app.menu_open);
     assert_eq!(harness.app.row_clicks, 0);
 
-    harness.click_at(harness.only(Role::MenuItem).center());
+    let item = harness.only(Role::MenuItem).center();
+    harness.move_to(item);
+    harness.frame();
+    assert_eq!(
+        harness.app.hovered_row, None,
+        "an open menu over the table owns the pointer, not the row underneath"
+    );
+
+    harness.click_at(item);
     harness.frame();
     assert_eq!(harness.app.removed, Some(3));
     assert!(!harness.app.menu_open);

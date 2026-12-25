@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - A table with a bound selection no longer scrolls back to the selected row when that row's index changes externally (for example a live list reordering around the selection); keyboard navigation still reveals moved rows.
+- Table row hover ignores the pointer when an open menu or another higher-layer overlay sits over the table, so the list highlight no longer follows menu items.
 
 ## [0.4.3] - 2026-12-21
 
