@@ -2,7 +2,7 @@
 
 use crate::common::{highlight, row_span, sized};
 use cpui::accesskit::Role;
-use cpui::{App, Key, Ui};
+use cpui::{App, Color, Key, Ui};
 use cpui_test::{Harness, Setup};
 
 #[derive(Default)]
@@ -200,5 +200,68 @@ fn switching_menus_snaps_the_highlight_to_the_new_one() {
         highlight(&harness, undo.x + 5.0, edit.y, edit.bottom()),
         row_span(undo),
         "the highlight starts on the new menu's first item at once"
+    );
+}
+
+/// Pixels of `rect` close to `color`, allowing for text antialiasing.
+fn color_count(harness: &Harness<impl App>, rect: cpui::Rect, color: u32) -> usize {
+    let image = harness.snapshot();
+    let near = |p: u32, shift: u32| ((p >> shift) & 0xff).abs_diff((color >> shift) & 0xff) < 60;
+    let mut count = 0;
+    for y in rect.y.max(0.0) as u32..rect.bottom().min(image.height as f32) as u32 {
+        for x in rect.x.max(0.0) as u32..rect.right().min(image.width as f32) as u32 {
+            let p = image.pixels[(y * image.width + x) as usize];
+            count += usize::from(near(p, 16) && near(p, 8) && near(p, 0));
+        }
+    }
+    count
+}
+
+#[derive(Default)]
+struct Colored;
+
+impl App for Colored {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.menu_bar()
+            .bg(Color::hex(0x7a0010))
+            .text_color(Color::hex(0xffe0a0))
+            .hover_bg(Color::hex(0x0040ff))
+            .border(Color::hex(0x00ff00))
+            .children(|ui| {
+                ui.menu("File").children(|ui| {
+                    ui.menu_item("Open");
+                });
+            });
+    }
+}
+
+#[test]
+fn a_menu_bar_takes_its_background_text_hover_and_border_colors() {
+    let mut harness = sized(Colored, 300.0, 120.0);
+    let image = harness.snapshot();
+    let px = |image: &cpui::Snapshot, x: usize, y: usize| {
+        image.pixels[y * image.width as usize + x] & 0x00ff_ffff
+    };
+    assert_eq!(px(image, 250, 10), 0x7a0010, "the bar background");
+    let file = harness.get(Role::MenuItem, "File").rect();
+    assert!(
+        color_count(&harness, file, 0xffe0a0) > 8,
+        "menu titles use the text color"
+    );
+    let border = (20..45).find(|&y| px(image, 250, y) == 0x00ff00);
+    assert!(
+        border.is_some(),
+        "the line below the bar uses the border color"
+    );
+
+    harness.hover(Role::MenuItem, "File");
+    harness.frame();
+    let image = harness.snapshot();
+    let y = (file.y + file.h / 2.0) as usize;
+    let x = (file.right() - 4.0) as usize;
+    assert_eq!(
+        px(image, x, y),
+        0x0040ff,
+        "hovering a title uses the hover color"
     );
 }

@@ -9,6 +9,7 @@ use crate::element::Content;
 use crate::input::{Key, KeySet};
 use crate::layout::Place;
 use crate::style::Style;
+use cpui_render::Color;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct BarState {
@@ -25,6 +26,10 @@ pub(super) struct BarScope {
     open: Option<usize>,
     /// Titles under the pointer, last pass and this one.
     hovered_before: Option<usize>,
+    /// Color of menu titles.
+    foreground: Color,
+    /// Background of a hovered or open menu title.
+    hover: Color,
     hovered: Option<usize>,
     disabled: u64,
     /// Whether an open submenu handled Left or Right this pass.
@@ -52,6 +57,10 @@ pub(super) struct BarScope {
 #[must_use = "a menu bar is declared by `children`"]
 pub struct MenuBar<'u, 'a> {
     ui: &'u mut Ui<'a>,
+    background: Option<Color>,
+    foreground: Option<Color>,
+    hover: Option<Color>,
+    border: Option<Color>,
 }
 
 /// A menu in a [`MenuBar`], made by [`Ui::menu`].
@@ -105,7 +114,13 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn menu_bar(&mut self) -> MenuBar<'_, 'a> {
-        MenuBar { ui: self }
+        MenuBar {
+            ui: self,
+            background: None,
+            foreground: None,
+            hover: None,
+            border: None,
+        }
     }
 
     /// A menu in the current [menu bar](Ui::menu_bar). [`Menu::children`] declares its items with
@@ -132,6 +147,84 @@ impl<'a> Ui<'a> {
     pub fn menu(&mut self, title: impl Display) -> Menu<'_, 'a> {
         let title = self.push_text(title);
         Menu { ui: self, title }
+    }
+}
+
+impl MenuBar<'_, '_> {
+    /// Sets the background color of the bar, by default the theme's [`background`](crate::Theme::background).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// ui.menu_bar().bg(t.surface).children(|ui| {
+    ///     ui.menu("File").children(|ui| {
+    ///         ui.menu_item("Open");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn bg(mut self, color: Color) -> Self {
+        self.background = Some(color);
+        self
+    }
+
+    /// Sets the color of the menu titles, by default the theme's [`foreground`](crate::Theme::foreground).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// ui.menu_bar().text_color(t.muted_foreground).children(|ui| {
+    ///     ui.menu("File").children(|ui| {
+    ///         ui.menu_item("Open");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.foreground = Some(color);
+        self
+    }
+
+    /// Sets the background of a hovered or open menu title, by default the theme's [`muted`](crate::Theme::muted).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// ui.menu_bar().hover_bg(t.accent.alpha(0.2)).children(|ui| {
+    ///     ui.menu("File").children(|ui| {
+    ///         ui.menu_item("Open");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn hover_bg(mut self, color: Color) -> Self {
+        self.hover = Some(color);
+        self
+    }
+
+    /// Sets the color of the line below the bar, by default the theme's [`border`](crate::Theme::border).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// ui.menu_bar().border(t.accent).children(|ui| {
+    ///     ui.menu("File").children(|ui| {
+    ///         ui.menu_item("Open");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn border(mut self, color: Color) -> Self {
+        self.border = Some(color);
+        self
     }
 }
 
@@ -163,7 +256,11 @@ impl<'a> MenuBar<'_, 'a> {
         if was_open {
             ui.ctx.claim_keys(KeySet::of(&[Key::Left, Key::Right]));
         }
-        let node = ui.open(Style::column().w_fill().bg(t.background), Content::Box);
+        let background = self.background.unwrap_or(t.background);
+        let foreground = self.foreground.unwrap_or(t.foreground);
+        let hover = self.hover.unwrap_or(t.muted);
+        let border = self.border.unwrap_or(t.border);
+        let node = ui.open(Style::column().w_fill().bg(background), Content::Box);
         ui.describe(id, node, accesskit::Role::MenuBar);
         ui.open(Style::row().w_fill().gap(2).px(4).py(2), Content::Box);
         let scope = BarScope {
@@ -171,6 +268,8 @@ impl<'a> MenuBar<'_, 'a> {
             open: state.open,
             hovered_before: state.hovered,
             hovered: None,
+            foreground,
+            hover,
             disabled: 0,
             left_consumed: false,
             right_consumed: false,
@@ -179,7 +278,7 @@ impl<'a> MenuBar<'_, 'a> {
         let result = ui.nested(id, f);
         let mut scope = std::mem::replace(&mut ui.menu_bar, outer).unwrap_or(scope);
         ui.ctx.tree.close();
-        let line = Style::default().w_fill().h(1).bg(t.border);
+        let line = Style::default().w_fill().h(1).bg(border);
         ui.leaf(line, (0.0, 0.0), Content::Rule);
         ui.ctx.tree.close();
         // Left and Right cycle top-level menus unless a submenu handled them.
@@ -278,13 +377,13 @@ impl<'a> Menu<'_, 'a> {
             .h(t.control_height_sm)
             .px(crate::style::ITEM_PADDING)
             .rounded(t.radius_sm)
-            .bg(t.muted.alpha(lit));
+            .bg(scope.hover.alpha(lit));
         style = style.focus_ring(&t, ring);
         style = style.dimmed(&t, disabled);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
         ui.nested(id, |ui| {
-            ui.text_leaf_range(self.title.clone(), t.font_size, t.foreground, false);
+            ui.text_leaf_range(self.title.clone(), t.font_size, scope.foreground, false);
         });
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::MenuItem);
