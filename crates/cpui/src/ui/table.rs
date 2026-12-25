@@ -464,6 +464,8 @@ pub struct Table<'u, 'a> {
     selected_bg: Option<Color>,
     /// The color of the text in a selected row, if not the theme's.
     selected_text_color: Option<Color>,
+    /// Logical-pixel scroll adjustment applied before this frame's rows are laid out.
+    scroll_by: f32,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
@@ -576,6 +578,7 @@ impl<'a> Ui<'a> {
             stripe: None,
             selected_bg: None,
             selected_text_color: None,
+            scroll_by: 0.0,
             height: None,
             selected: None,
             selection: None,
@@ -786,6 +789,31 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn selected_text_color(mut self, color: Color) -> Self {
         self.selected_text_color = Some(color);
+        self
+    }
+
+    /// Shifts the table's vertical scroll position by `delta` logical pixels before this
+    /// frame's rows are laid out, clamped to the table's scroll range.
+    ///
+    /// This lets an application keep an anchor row at the same screen position when rows are
+    /// inserted or removed above it, without waiting for another frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # let names = ["Alpha", "Beta", "Gamma"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// ui.table(&columns, names.len())
+    ///     .scroll_by(12.0)
+    ///     .show(|row, i| {
+    ///         row.text(names[i]);
+    ///     });
+    /// # });
+    /// ```
+    pub fn scroll_by(mut self, delta: f32) -> Self {
+        self.scroll_by = delta;
         self
     }
 
@@ -1097,6 +1125,7 @@ impl<'u, 'a> Table<'u, 'a> {
             stripe,
             selected_bg,
             selected_text_color,
+            scroll_by,
             height,
             selected: bound,
             mut selection,
@@ -1254,6 +1283,17 @@ impl<'u, 'a> Table<'u, 'a> {
         let mut pressed_cell = None;
         let mut secondary_cell = None;
         ui.nested(table, |ui| {
+            if scroll_by != 0.0
+                && let Some(state) = ui.ctx.scroll.get_mut(&table)
+                && state.viewport > 0.0
+            {
+                let max = (rows as f32 * row_height - state.viewport).max(0.0);
+                let to = (state.offset + scroll_by).clamp(0.0, max);
+                if to != state.offset {
+                    state.offset = to;
+                    ui.ctx.stop_scrolling(table);
+                }
+            }
             if let Some(row) = reveal.filter(|&row| row < rows)
                 && let Some(state) = ui.ctx.scroll.get_mut(&table)
             {

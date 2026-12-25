@@ -10,6 +10,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `MenuBar::bg`, `text_color`, `hover_bg` and `border` let a menu bar use its own colors instead of the theme's.
 - `Table::header_bg`, `header_text_color` and `header_divider` style a table's header, and `selected_bg` and `selected_text_color` style its selected row, instead of deriving both from the theme.
 - `Ui::set_button_ornament` and `ButtonOrnament` let an application register left and right side bitmaps (each holding its top and bottom corner ornaments) and a matching red/gold palette that every standard `Button` draws, while `None` restores the default theme look.
+- `Table::scroll_by` adjusts a table's vertical scroll position before its rows are laid out in the same frame, so an application can keep an anchor row fixed while rows above it change.
 
 ### Fixed
 
