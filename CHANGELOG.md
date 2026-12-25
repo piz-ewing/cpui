@@ -11,6 +11,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Table::header_bg`, `header_text_color` and `header_divider` style a table's header, and `selected_bg` and `selected_text_color` style its selected row, instead of deriving both from the theme.
 - `Ui::set_button_ornament` and `ButtonOrnament` let an application register left and right side bitmaps (each holding its top and bottom corner ornaments) and a matching red/gold palette that every standard `Button` draws, while `None` restores the default theme look.
 
+### Fixed
+
+- A table with a bound selection no longer scrolls back to the selected row when that row's index changes externally (for example a live list reordering around the selection); keyboard navigation still reveals moved rows.
+
 ## [0.4.3] - 2026-12-21
 
 Restores `0.4.0` sRGB glyph blending, `[1.1, 1.25]` text stem weights (calibrated to Windows' stock `1400` ClearType contrast baseline), whole-pixel hinting, and GDI `softbuffer` presentation on Windows, eliminating text weight and fractional-DPI regressions as well as Windows 11 MPO/FXAA hover jitter, borderless DWM stretching blur, and D3D11 driver memory overhead; also fixes X11 XIM `COMPOUND_TEXT` panics on CJK IME commits.

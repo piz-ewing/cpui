@@ -1198,7 +1198,10 @@ impl<'u, 'a> Table<'u, 'a> {
         }
         let highlighted = moved.or(before);
         let seen = ui.local((table, "seen"), || None::<usize>);
-        let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
+        // Reveal a bound selection when the table first shows it. External selection changes
+        // later (for example a live list reordering around the chosen row) must not yank the
+        // user's scroll position back; keyboard moves still reveal through `moved`.
+        let reveal = moved.or(highlighted.filter(|_| seen.is_none()));
         // Header, separator, rows, the frame's own edges, and room for a bar across that keeps
         // its own, or that has no rows to lie over.
         let across_bar = ScrollSetup {

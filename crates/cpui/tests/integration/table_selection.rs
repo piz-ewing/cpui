@@ -422,3 +422,46 @@ fn the_keyboard_resizes_a_column_from_its_edge() {
     harness.frame();
     assert_eq!(second(&harness), 145.0);
 }
+
+#[derive(Default)]
+struct ScrollingSelection {
+    selected: Option<usize>,
+    offset: f32,
+    viewport: f32,
+}
+
+impl App for ScrollingSelection {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let columns = [TableColumn::new("名称")];
+        let table = ui.table(&columns, 50).row_height(20.0).h(100.0).selected(&mut self.selected);
+        let result = table.show(|row, i| {
+            row.text(format_args!("第 {i} 行"));
+        });
+        if let Some(metrics) = ui.scroll_metrics(&result.response()) {
+            self.viewport = metrics.viewport;
+            self.offset = ui.scroll_offset(&result.response());
+        }
+    }
+}
+
+#[test]
+fn a_reordered_selection_does_not_pull_a_scrolled_table_back() {
+    let mut harness = window(ScrollingSelection {
+        selected: Some(8),
+        ..ScrollingSelection::default()
+    });
+    harness.frame();
+    let revealed = harness.app.offset;
+    assert!(revealed > 0.0, "the first bound selection is revealed");
+    assert!(harness.app.viewport > 0.0);
+
+    // Scrolling away is kept, and the selection moving to another index (as a live list
+    // reorders around it) must not yank the viewport back.
+    harness.app.selected = Some(35);
+    harness.frame();
+    harness.frame();
+    assert_eq!(
+        harness.app.offset, revealed,
+        "an external selection change keeps the user's scroll position"
+    );
+}
