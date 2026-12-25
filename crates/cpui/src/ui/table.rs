@@ -1342,6 +1342,31 @@ impl<'u, 'a> Table<'u, 'a> {
             if !disabled {
                 ui.focus_order(table, node);
             }
+            // Hover animation slots are screen row slots, expressed relative to the row under
+            // the pointer. Its slot is then the pointer's screen slot, independent of fractional
+            // scroll offsets, and the origin stays fixed while that row remains under the pointer.
+            let hover_geometry = ui.ctx.scroll.get(&table).and_then(|state| {
+                let pointer = ui.ctx.input.pointer?;
+                Some(hover_slot_geometry(
+                    state.clip,
+                    state.offset,
+                    pointer,
+                    rows,
+                    row_height,
+                ))
+            });
+            let (hover_row, hover_origin) = ui.local_mut(
+                (table, "hover_slot_origin"),
+                || hover_geometry.unwrap_or((None, 0)),
+                |kept| {
+                    if let Some(geometry) = hover_geometry {
+                        *kept = geometry;
+                    } else {
+                        kept.0 = None;
+                    }
+                    *kept
+                },
+            );
             let list = Style::column().fill();
             let shown = Rows {
                 count: rows,
@@ -1352,7 +1377,10 @@ impl<'u, 'a> Table<'u, 'a> {
             };
             ui.virtual_list(shown, list, setup, false, |ui, index| {
                 let id = ui.next_id(Kind::Row);
-                let hit = ui.respond(id);
+                let mut hit = ui.respond(id);
+                // Hover is positional: the row slot under the pointer stays highlighted even
+                // when rows are inserted, removed or scrolled underneath it.
+                hit.hovered = hover_row == Some(index);
                 if has_cell_selection
                     && let Some(cell) = pointer_cell
                     && cell.0 == index
@@ -1385,7 +1413,12 @@ impl<'u, 'a> Table<'u, 'a> {
                     (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(table), true);
                     ui.ctx.focus_visible = false;
                 }
-                let hover = (ui.ctx).animate(id, 0, if hit.hovered { 1.0 } else { 0.0 });
+                let slot = index as i64 - hover_origin;
+                let hover = (ui.ctx).animate(
+                    table.with(("row_hover_slot", slot)),
+                    0,
+                    if hit.hovered { 1.0 } else { 0.0 },
+                );
                 let on = match selection.as_deref() {
                     Some(set) => set.contains(&index),
                     None if has_cell_selection => false,
@@ -1640,6 +1673,27 @@ fn content_width(columns: &[TableColumn<'_>], widths: &[f32], gap: f32) -> f32 {
         }
     });
     each.sum::<f32>() + gap * (columns.len() - 1) as f32 + COLUMN_PADDING * 2.0
+}
+
+/// The row under the pointer and the origin that maps each row index to its hover animation
+/// slot. Slots are screen row slots relative to the pointer's row: the hovered row's slot is the
+/// pointer's screen slot even when the scroll offset leaves a partial row at the top, and row
+/// `i` keeps its slot while the pointer stays on the same row.
+fn hover_slot_geometry(
+    clip: Rect,
+    offset: f32,
+    pointer: (f32, f32),
+    rows: usize,
+    row_height: f32,
+) -> (Option<usize>, i64) {
+    let (px, py) = pointer;
+    let local_y = py - clip.y;
+    let screen_slot = (local_y / row_height).floor() as i64;
+    let content_row = ((local_y + offset) / row_height).floor() as i64;
+    let inside = px >= clip.x && px <= clip.right() && py >= clip.y && py <= clip.bottom();
+    let row =
+        (inside && content_row >= 0 && content_row < rows as i64).then_some(content_row as usize);
+    (row, content_row - screen_slot)
 }
 
 impl Ui<'_> {
@@ -2040,5 +2094,50 @@ impl<'a> TableRow<'_, 'a> {
             self.next_cell();
             self.close_cell();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hover_slots_follow_rows_across_fractional_scroll_and_compensation() {
+        let clip = Rect::new(0.0, 100.0, 200.0, 200.0);
+        let pointer = (10.0, 130.0);
+        let row_height = 20.0;
+
+        let (row, origin) = hover_slot_geometry(clip, 23.0, pointer, 20, row_height);
+        assert_eq!(row, Some(2));
+        assert_eq!(2 - origin, 1, "the hovered row sits in pointer slot 1");
+
+        // Scrolling partway through the same row changes neither its hover slot nor the row.
+        let (scrolled_row, scrolled_origin) =
+            hover_slot_geometry(clip, 29.0, pointer, 20, row_height);
+        assert_eq!(scrolled_row, Some(2));
+        assert_eq!(scrolled_origin, origin);
+
+        // Inserting a row above while shifting the offset by one row keeps existing slots.
+        let (inserted_row, inserted_origin) =
+            hover_slot_geometry(clip, 23.0 + row_height, pointer, 21, row_height);
+        assert_eq!(inserted_row, Some(3));
+        assert_eq!(3 - inserted_origin, 2 - origin);
+    }
+
+    #[test]
+    fn hover_is_empty_outside_the_rows_or_below_them() {
+        let clip = Rect::new(0.0, 100.0, 200.0, 100.0);
+        assert_eq!(
+            hover_slot_geometry(clip, 0.0, (-1.0, 120.0), 10, 20.0).0,
+            None
+        );
+        assert_eq!(
+            hover_slot_geometry(clip, 0.0, (10.0, 95.0), 10, 20.0).0,
+            None
+        );
+        assert_eq!(
+            hover_slot_geometry(clip, 0.0, (10.0, 190.0), 4, 20.0).0,
+            None
+        );
     }
 }
