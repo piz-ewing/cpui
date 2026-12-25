@@ -750,3 +750,67 @@ fn the_text_size_scales_each_theme_once() {
     harness.ctx.set_text_scale(TextScale::Fixed(1.0));
     assert_eq!(harness.ctx.theme().font_size, 14.0);
 }
+
+#[derive(Default)]
+struct OrnamentedButton {
+    rect: Rect,
+    clear: bool,
+}
+
+impl App for OrnamentedButton {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if self.clear {
+            ui.set_button_ornament(None);
+        } else {
+            let side = cpui::Bitmap::from_rgba(1, 1, vec![0, 220, 40, 255]).unwrap();
+            ui.set_button_ornament(Some(cpui::ButtonOrnament {
+                sides: [side.clone(), side],
+                side_width: 8.0,
+                background: Color::hex(0xa02324),
+                hover: Color::hex(0xb52c2c),
+                active: Color::hex(0x7c1519),
+                border: Color::hex(0xe9c57d),
+                text: Color::hex(0xfff4e2),
+            }));
+        }
+        self.rect = ui.button("Save").response().rect();
+    }
+}
+
+#[test]
+fn a_button_ornament_colors_and_marks_every_button_until_cleared() {
+    let mut harness = Harness::with(
+        Setup::new().size(200, 120).motion(false),
+        OrnamentedButton::default(),
+    );
+    harness.frame();
+    let rect = harness.app.rect;
+    let image = harness.snapshot();
+    let green = Color::hex(0x00dc28);
+    let mut green_pixels = Vec::new();
+    for y in rect.y.max(0.0) as u32..rect.bottom().min(image.height as f32) as u32 {
+        for x in rect.x.max(0.0) as u32..rect.right().min(image.width as f32) as u32 {
+            let p = Color::hex(image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff);
+            if p == green {
+                green_pixels.push((x, y));
+            }
+        }
+    }
+    assert!(!green_pixels.is_empty(), "corner bitmap drawn in {rect:?}");
+    assert_eq!(
+        pixel(&harness, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5),
+        Color::hex(0xa02324),
+        "the button takes the ornament background"
+    );
+
+    harness.app.clear = true;
+    harness.frame();
+    let image = harness.snapshot();
+    for &(x, y) in &green_pixels {
+        assert_ne!(
+            Color::hex(image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff),
+            green,
+            "clearing the ornament restores the plain button"
+        );
+    }
+}

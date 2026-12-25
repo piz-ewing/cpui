@@ -572,6 +572,8 @@ pub struct Context {
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
+    /// Ornaments painted at the corners of every button, set through `Ui::set_button_ornament`.
+    pub(crate) button_ornament: Option<crate::ButtonOrnament>,
     /// Labels registered for tooltip hover only, not for pointer presses.
     pub(crate) tooltip_labels: Vec<(Id, u32)>,
     /// Those of them the pointer passes through: laid out, but never hit.
@@ -983,6 +985,7 @@ impl Context {
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
+            button_ornament: None,
             tooltip_labels: Vec::new(),
             passive: IdSet::default(),
             pressed_through: IdMap::default(),

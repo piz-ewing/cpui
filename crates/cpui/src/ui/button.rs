@@ -8,6 +8,7 @@ use crate::action::{Action, ActionKey};
 use crate::element::Content;
 use crate::input::{KeySet, Shortcut};
 use crate::style::{Sizing, Style};
+use crate::{Bitmap, Color};
 
 /// The look of a button.
 ///
@@ -40,6 +41,59 @@ pub enum ButtonVariant {
     Danger,
     /// Accent text without a background.
     Link,
+}
+
+/// Optional bitmap ornaments painted along the left and right edges of every [`Button`].
+///
+/// Each side image carries the top and bottom corner ornaments for that side, in
+/// `[left, right]` order. When set, buttons (except link buttons) use these colors for their
+/// frame and background, and draw the two side images over the full button height. Call
+/// [`Ui::set_button_ornament`] with `None` to restore the default button look.
+#[derive(Clone)]
+pub struct ButtonOrnament {
+    /// Side bitmaps in left, right order; each holds its top and bottom corner ornaments.
+    pub sides: [Bitmap; 2],
+    /// Side image width in logical pixels.
+    pub side_width: f32,
+    /// Button background.
+    pub background: Color,
+    /// Hovered button background.
+    pub hover: Color,
+    /// Pressed button background.
+    pub active: Color,
+    /// Button frame and corner accent border color.
+    pub border: Color,
+    /// Button label and icon color.
+    pub text: Color,
+}
+
+impl Ui<'_> {
+    /// Sets the ornaments used by every [`Button`] built after this call, or restores the
+    /// default look with `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Bitmap, ButtonOrnament, Color};
+    ///
+    /// # let side = Bitmap::from_rgba(1, 1, vec![255, 215, 120, 255]).unwrap();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_button_ornament(Some(ButtonOrnament {
+    ///     sides: [side.clone(), side.clone()],
+    ///     side_width: 8.0,
+    ///     background: Color::hex(0xa02324),
+    ///     hover: Color::hex(0xb52c2c),
+    ///     active: Color::hex(0x7c1519),
+    ///     border: Color::hex(0xe9c57d),
+    ///     text: Color::hex(0xfff4e2),
+    /// }));
+    /// ui.button("Save");
+    /// ui.set_button_ornament(None);
+    /// # });
+    /// ```
+    pub fn set_button_ornament(&mut self, ornament: Option<ButtonOrnament>) {
+        self.ctx.button_ornament = ornament;
+    }
 }
 
 /// A button made by [`Ui::button`], set up through [`Element`].
@@ -384,8 +438,10 @@ impl Widget for Button {
         let t = ui.ctx.theme;
         let hover = ui.ctx.animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
         let clear = t.muted.alpha(0.0);
+        let ornament =
+            ui.ctx.button_ornament.clone().filter(|_| self.variant != ButtonVariant::Link);
         // (background, hover, pressed, text, border).
-        let (bg, over, down, text, border) = match self.variant {
+        let (mut bg, mut over, mut down, mut text, mut border) = match self.variant {
             ButtonVariant::Primary => (
                 t.accent,
                 t.accent_hover,
@@ -429,6 +485,20 @@ impl Widget for Button {
                 None,
             ),
         };
+        if let Some(ornament) = ornament.as_ref() {
+            match self.variant {
+                ButtonVariant::Primary | ButtonVariant::Danger => {
+                    border = Some(ornament.border);
+                }
+                _ => {
+                    bg = ornament.background;
+                    over = ornament.hover;
+                    down = ornament.active;
+                    text = ornament.text;
+                    border = Some(ornament.border);
+                }
+            }
+        }
         let background = if response.pressed {
             down
         } else {
@@ -484,6 +554,24 @@ impl Widget for Button {
             ui.text_leaf_range(self.text.clone(), size, text, false);
             if let Some(icon) = self.icon_end {
                 ui.icon_slot(&icon, icon_size, text);
+            }
+        }
+        if let Some(ornament) = ornament.as_ref() {
+            let side_width = ornament.side_width.clamp(4.0, height * 0.45);
+            let side_height = (height - 2.0).max(1.0);
+            for (index, left) in [(0, true), (1, false)] {
+                let mut side_style =
+                    Style::default().absolute().w(side_width).h(side_height).top(1.0);
+                side_style = if left {
+                    side_style.left(1.0)
+                } else {
+                    side_style.right(1.0)
+                };
+                ui.leaf(
+                    side_style,
+                    (side_width, side_height),
+                    Content::Image(ornament.sides[index].clone()),
+                );
             }
         }
         ui.ctx.tree.close();
